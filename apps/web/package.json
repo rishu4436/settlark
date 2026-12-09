@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke": "node e2e/smoke.mjs"
   },
   "dependencies": {
     "@settlark/agent": "workspace:*",
@@ -36,6 +37,7 @@
     "tailwindcss": "3.4.17",
     "typescript": "5.9.3",
     "vitest": "3.2.4",
-    "postgres": "3.4.7"
+    "postgres": "3.4.7",
+    "playwright-core": "1.57.0"
   }
 }

@@ -13,8 +13,23 @@ const listeners = new Set<() => void>();
 let selected: BrowserWallet | null = null;
 let listening = false;
 
+// useSyncExternalStore requires getSnapshot to return the SAME reference until the store changes; returning a fresh
+// array on every call makes React re-render forever ("Maximum update depth exceeded", React error #185).
+const EMPTY: BrowserWallet[] = [];
+let snapshot: BrowserWallet[] = EMPTY;
+
+function rebuild() {
+  snapshot = wallets.size === 0 ? EMPTY : [...wallets.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function emit() {
+  rebuild();
   for (const listener of listeners) listener();
+}
+
+/** Stable empty list for the server snapshot. */
+export function getServerBrowserWallets(): BrowserWallet[] {
+  return EMPTY;
 }
 
 export function currentWalletProvider(): BrowserWallet["provider"] | undefined {
@@ -31,7 +46,7 @@ export function selectBrowserWallet(wallet: BrowserWallet | null) {
 }
 
 export function getBrowserWallets(): BrowserWallet[] {
-  return [...wallets.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return snapshot;
 }
 
 export function subscribeBrowserWallets(listener: () => void) {

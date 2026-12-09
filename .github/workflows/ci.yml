@@ -105,6 +105,17 @@ jobs:
           SETTLARK_ENV: development
           CHAIN_ID: "44005"
           RPC_URL: https://rpc-test.qday.info
+      - name: Browser smoke (every main route, real Chrome, no uncaught errors)
+        working-directory: apps/web
+        env:
+          SETTLARK_ENV: development
+          CHAIN_ID: "44005"
+          RPC_URL: https://rpc-test.qday.info
+          SMOKE_URL: http://127.0.0.1:3000
+        run: |
+          pnpm start -p 3000 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000/api/health >/dev/null && break; sleep 1; done
+          pnpm smoke
 
   fork:
     name: Aevum fork tests (read-only RPC)
