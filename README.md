@@ -11,7 +11,10 @@ atomic transaction — or the customer is refunded. Points and referrals are app
 ## Status (9 December 2026)
 
 - **Local / fork verified.** See `docs/EVIDENCE.md`, `docs/BUILD_STATUS.md`, `docs/REMEDIATION.md`.
-- **Contracts deployed on Aevum testnet** (block 5297671) and one real 0.2 tUSD8 journey settled; addresses in `docs/DEPLOYMENT.md`. **No public web app yet**; owner actions are listed there.
+- **Live (testnet): https://settlark.vercel.app** — web app on Vercel, Postgres on Neon, worker + three demo providers on
+  Render (free tiers; see `docs/DEPLOYMENT.md` for limits). Health: `/api/health`, readiness: `/api/health?ready=1`.
+- **Contracts deployed on Aevum testnet** (block 5297671). Two real 0.2 tUSD8 journeys settled: one scripted locally and
+  one through the hosted stack (hosted app -> hosted providers -> hosted worker); tx links in `docs/EVIDENCE.md`.
 - Not claimed: ERC-4337, paymasters, x402, ERC-8004, independent providers, production compliance, quantum resistance.
 
 ## Quick start (local)

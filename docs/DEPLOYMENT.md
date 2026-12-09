@@ -1,6 +1,6 @@
 # Deployment
 
-Updated 9 December 2026 (IST). **Contracts are deployed on Aevum testnet (chain 44005).** The public web app and the worker/provider hosts are not deployed (need owner accounts and approval; see the end). Never paste a private key into chat, the repo, CI logs, or client code.
+Updated 9 December 2026 (IST). **Contracts are deployed on Aevum testnet (chain 44005) and the stack is live at https://settlark.vercel.app** (free tiers; see "Live hosting"). Never paste a private key into chat, the repo, CI logs, or client code.
 
 ## Network (verified by RPC reads, see `docs/EVIDENCE.md`)
 
@@ -43,6 +43,30 @@ WORKER_ADDRESS=0x8Fb6987FDbE3FF3554E5B71E025Ae10cd0926F27
 FEE_RECIPIENT_ADDRESS=0x28F5782af5571a0cD085A323E25755a1BdBa5514
 ```
 
+## Live hosting (9 Dec 2026, free tiers)
+
+| Piece | Where | Notes |
+|---|---|---|
+| Web app | Vercel project `settlark`, https://settlark.vercel.app | Production deployment from branch `remediation/full-build`, root `apps/web`, Node 22, region iad1. Deployment protection **off**. Next.js 15.5.29 (Vercel refuses to build 15.5.4: CVE-2025-66478). |
+| Postgres | Neon project `settlark` (aws-us-east-1, free plan), database `settlark` | Web uses the pooled endpoint (`prepare: false`); worker uses the direct endpoint. Migrations 0000–0003 applied once explicitly. |
+| Worker + demo providers | Render web service `settlark-runtime` (free plan, virginia), https://settlark-runtime.onrender.com | `bash tools/hosted-runtime.sh`: providers on `$PORT` mounted at `/fx-primary`, `/stats`, `/report`; worker loop alongside; `GET /health` shows providers and the worker's last cycle. Build: `npx --yes pnpm@9.15.4 install --frozen-lockfile --prod=false`. |
+
+Host environment (values only in each host's env store, never in the repo): web has the "Web" list below with
+`APP_ORIGIN=https://settlark.vercel.app`, `SETTLARK_ENV=production`, `PAYROLL_EXECUTION=false`,
+`SUBSCRIPTION_EXECUTION=false`; the runtime has the "Worker" and "Providers" lists, the same `ENCRYPTION_KEY`, the
+worker signer key, `PROVIDER_*_ID|SECRET` as issued by the app when the providers were registered, and
+`PROVIDER_*_PRICE=30000/20000/25000` (0.2 tUSD8 demo economics).
+
+Free-tier limitations:
+
+- Render's free plan has no background workers, so the worker shares the providers' free **web** service. Free web
+  services sleep after ~15 minutes without inbound traffic; while asleep the indexer and worker pause. The next request
+  to `https://settlark-runtime.onrender.com/health` (or a provider call from the app) wakes it in up to about a minute,
+  and the indexer resumes from its checkpoint. Funded orders are picked up after it wakes; nothing is lost, only delayed.
+- One Render instance and the 750 free instance-hours per month are shared with the workspace's other free services.
+- Neon free compute scales to zero; the first query after idle adds a short cold start.
+- Vercel Hobby functions: default timeouts; readiness and plan requests stay well inside them.
+
 ## Order of operations
 
 1. **Contracts** (dedicated funded *test* deployer, key only in your shell/secret store):
@@ -75,12 +99,13 @@ Worker: `DATABASE_URL`, `CHAIN_ID`, `RPC_URL`, the five `*_ADDRESS` values (serv
 accepted and must equal the public ones), `DEPLOY_BLOCK`, `ENCRYPTION_KEY` (same as web), `WORKER_SIGNER_KEY` (host
 secret store only; Anvil keys are refused on 44005), `PAYROLL_EXECUTION=false`, `SUBSCRIPTION_EXECUTION=false`.
 
-Providers: `PROVIDER_FX_PRIMARY_RECIPIENT|SECRET|ID`, `PROVIDER_STATS_RECIPIENT|SECRET|ID`,
-`PROVIDER_REPORT_RECIPIENT|SECRET|ID`, optional `PROVIDER_FX_MODE=live`.
+Providers: `PROVIDER_FX_PRIMARY_RECIPIENT|SECRET|ID|PRICE`, `PROVIDER_STATS_RECIPIENT|SECRET|ID|PRICE`,
+`PROVIDER_REPORT_RECIPIENT|SECRET|ID|PRICE` (price optional, base units), optional `PROVIDER_FX_MODE=live`; with `PORT` set all three share one port under path prefixes.
 
 ## Owner actions required
 
 - ~~Deployer, worker, payer, fee recipient wallets~~ provided and funded for testnet (done).
-- More tUSD8 for the payer if more journeys are wanted (1.8 tUSD8 remain; the demo order is 0.2).
-- Approval and accounts for web hosting, managed Postgres and a worker/provider host.
-- The secrets above, entered directly into each host's secret store.
+- More tUSD8 for the payer if more journeys are wanted (1.6 tUSD8 remain after two journeys; the demo order is 0.2).
+- ~~Web hosting, managed Postgres and a worker/provider host~~ done on free tiers (Vercel, Neon, Render).
+- Optional: an always-on worker host (paid Render instance or similar) if the demo must not sleep.
+- Optional: explorer source verification of the five contracts.

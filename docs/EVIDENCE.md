@@ -115,9 +115,54 @@ Wallet balances afterwards (tQDAY / tUSD8): deployer 2.99408 / 0.123; worker 2.9
 recipient 0 / 0.002. (Merchant net went to the deployer address.) The three provider payout addresses were generated for the demo; their keys
 are in a chmod-600 file outside the repo.
 
+## Hosted stack (TESTNET_VERIFIED): https://settlark.vercel.app
+
+Hosting (9 Dec 2026, ~23:00 IST): web on Vercel (project `settlark`, production deployment of `35054d8`, protection
+off), Postgres on Neon (project `settlark`, aws-us-east-1, free plan), worker + three demo providers on Render (web
+service `settlark-runtime`, free plan, virginia). Secrets were set directly as host environment variables; none are in
+the repo. Migrations were applied once as an explicit step (drizzle migrator, 4 migrations).
+
+Live checks (curl from the build box):
+
+- `GET https://settlark.vercel.app/` -> 200 (screenshot `docs/screenshots/live-settlark-vercel-app.png`).
+- `GET /api/health` -> `{"live":true}`.
+- `GET /api/health?ready=1` -> `chainId 44005, database ok, rpc ok, migrations 4, contracts: all five "deployed",
+  indexerLag 10, ready: true`.
+- `GET /api/v1/config` -> chain 44005, tUSD8 `0x4565…3483`, the five contract addresses, capabilities ERC-4337 /
+  paymaster / x402 / ERC-8004 all `unavailable`.
+- `GET https://settlark-runtime.onrender.com/health` -> providers `fx-primary, stats, report`, worker cycle report with
+  `chainId 44005`, `signerConfigured true`, `payrollExecution false`, `subscriptionExecution false`.
+
+### Hosted journey: 0.2 tUSD8 through the hosted app, providers and worker
+
+Script: `apps/worker/scripts/hosted-journey.ts` (`setup`, then `run`). Setup signed in to the hosted app with SIWE as
+the merchant (deployer testnet key), created an org, an agent grant for the worker address, registered the three
+providers with their public HTTPS endpoints (`https://settlark-runtime.onrender.com/<id>`) and published the 0.2 tUSD8
+research-report workflow. The attestation secrets the app issued were copied straight from private files into the
+Render environment (never printed). Run: the hosted app collected live signed quotes from the hosted providers and
+planned the order; the payer approved and funded from the build box; everything after that was the hosted worker
+(indexing `OrderFunded`, calling the providers, verifying receipts, signing `settle`) and the hosted indexer.
+
+Order `872f94e9-2991-4ef7-af1b-3e219691b77d`, on-chain order id `0x4dfeb98b…934f`. Status timeline (UTC):
+QUOTED 17:37:33 -> FUNDED 17:37:59 (chain) -> RUNNING 17:38:01 -> DELIVERY_VERIFIED 17:38:01 -> SETTLEMENT_SUBMITTED
+17:38:03 -> SETTLED 17:38:15 (chain), i.e. about 23:07–23:08 IST.
+
+| Step | Tx | Block |
+|---|---|---|
+| Payer approves exactly the gross | [`0x5258e362…201f`](https://explorer-test.qday.info/tx/0x5258e362b6adbb1f5c97121f1db54dc7fb7a5cb851e945750d7fb3691a8a201f) | 5299773 |
+| Payer funds escrow (`fund`) | [`0x82c200ab…f2f4`](https://explorer-test.qday.info/tx/0x82c200ab8b78bf36f0e12084b670a18f8e9820f421186a9de9f12922623bf2f4) | 5299779 |
+| Hosted worker settles (`settle`, from `0x8Fb6…6F27`) | [`0xe136fa76…6f4f`](https://explorer-test.qday.info/tx/0xe136fa769676e711912673b28aa7c7209b1354cb127bd613c39a5a48c5856f4f) | 5299800 |
+
+Token deltas read on chain: payer -200,000; merchant +123,000; fee recipient +2,000; providers +30,000 / +20,000 /
++25,000 (same economics as the first journey). Settle receipt re-read from the RPC: `status 0x1`. Escrow
+`totalLiabilities` = 0 afterwards. Full output: `docs/evidence/hosted-journey-2026-12-09.json`.
+
+Wallet balances afterwards (tQDAY / tUSD8): deployer 2.99408 / 0.246; worker 2.99930 / 0; payer 2.99860 / 1.6; fee
+recipient 0 / 0.004.
+
 ## Not evidenced
 
 - No explorer source verification of the contracts.
-- No public URL; no hosted worker or providers.
+- Hosted services run on free tiers (Render sleeps when idle); no uptime guarantee.
 - Browser wallet signing (approve/fund/pay) was not automated; it is typechecked and built only.
 - GitHub Actions results for this branch: see the PR checks.
