@@ -1,21 +1,71 @@
 # Evidence
 
-Retrieval date: 7 December 2026.
+Updated 9 December 2026, 21:36 IST, on branch `remediation/full-build`. Environment: Linux, Node 22, pnpm 9.15.4,
+Foundry (forge/anvil) with solc 0.8.28 (Shanghai), PostgreSQL 17 on 127.0.0.1. Every number below was produced by a
+command in this session. Nothing here is a testnet transaction.
 
-Chain id was read as `0xabe5`. `tUSD8.decimals()` returned 6. `eth_getCode` for `0x456569838f1d43009A91ebA4263147Afd7233483` was 1496 bytes. Those reads were repeated in this platform pass against `https://rpc-test.qday.info` and matched. The token symbol used in the app is tUSD8. The chain is Shanghai and settlement transactions are legacy type 0.
+## Network reads (Aevum testnet RPC `https://rpc-test.qday.info`)
 
-Foundry unit tests and fork tests are pending in this workstream. `forge` is not on PATH here, and this pass did not run `forge test` or `forge build`. `node tools/check-shanghai.mjs` did scan 33 runtime artifacts already present in `contracts/out` and printed `shanghai ok: 33 runtime artifacts`. That is a bytecode scan of existing artifacts, not a Foundry test run. The five production contracts in that scan (`SettlarkCheckout`, `SettlarkWorkflowEscrow`, `SettlarkBatchPayout`, `SettlarkClaimEscrow`, `SettlarkSubscription`) reported no forbidden opcode.
+| Read | Result |
+|---|---|
+| `eth_chainId` | `0xabe5` (44005) |
+| `tUSD8.decimals()` at `0x456569838f1d43009A91ebA4263147Afd7233483` | 6 |
+| `eth_getCode` tUSD8 | 1496 bytes |
+| Readiness endpoint (`/api/health?ready=1`, local `next start`) | `rpc: ok`, chain 44005, block 5294261, migrations 4, contracts `not_configured` |
 
-Docker Desktop was not running when the environment was checked. `docker info` failed because the `dockerDesktopLinuxEngine` pipe was missing. Postgres was not started. The worker was not executed against a database.
+## Gates
 
-`pnpm --filter @settlark/core test` was run: Vitest 3.2.4, `test/core.test.ts`, 13 passed.
+| Gate | Command | Result |
+|---|---|---|
+| Typecheck (9 packages) | `pnpm typecheck` | pass |
+| Lint | `pnpm lint` (ESLint 9 flat + typescript-eslint) | 0 problems |
+| Solidity build | `pnpm contracts:build` | pass (fresh build, via-IR, Shanghai) |
+| Solidity unit + invariant | `pnpm contracts` | 44 passed, 0 failed, 0 skipped |
+| Aevum fork | `forge test --root contracts --match-path 'test/fork/*.t.sol'` | 3 passed (real tUSD8 domain/decimals, checkout pays real token, escrow settles example) |
+| Shanghai bytecode | `pnpm shanghai` | `shanghai ok: 36 runtime artifacts` (fresh `contracts/out`) |
+| ABI drift | `pnpm abis:check` | no diff |
+| Workspace tests | `TEST_DATABASE_URL=... pnpm test` | 71 passed, 0 failed, 0 skipped (table below) |
+| Next.js production build | `pnpm --filter @settlark/web build` | pass, 19 routes |
 
-Typecheck of `@settlark/worker`, `@settlark/sdk`, `@settlark/mcp`, and `@settlark/providers` passed (`tsc --noEmit`, exit 0), including the MCP `stdin.resume()` line.
+Invariant campaign: `invariant_conservation`, `invariant_solvency`, `invariant_policyPerOrder` — 128 runs, 6144 calls, 0 reverts, multiple orders.
 
-Demo provider smoke, with `PROVIDER_QUOTE_SECRET` set and no RPC on the market process:
+| Package | Tests | Runs against |
+|---|---|---|
+| `@settlark/core` | 24 | unit |
+| `@settlark/agent` | 7 | unit (planner, terms, regressions) |
+| `@settlark/sdk` | 3 | unit (fake fetch) |
+| `@settlark/providers` | 3 | real HTTP servers on 127.0.0.1 |
+| `@settlark/chain` | 8 | local anvil (ID parity with Solidity, deployment checks) |
+| `@settlark/db` | 4 | real Postgres, blank-DB migrations |
+| `@settlark/mcp` | 4 | real Postgres |
+| `@settlark/web` | 12 | real route handler + Postgres |
+| `@settlark/worker` | 6 | anvil + Postgres + HTTP providers (flagship e2e) |
 
-- `POST http://127.0.0.1:8782/stats` with `[1,2,3,4]` returned HTTP 200, variance 1, and an HMAC labelled merchant-operator, not x402.
-- `POST http://127.0.0.1:8783/report` returned HTTP 200.
-- `GET http://127.0.0.1:8781/quote` returned HTTP 200 with Frankfurter `date` `2026-12-07` and live EUR, GBP, and JPY rates. An earlier client call in the same session reported HTTP 502; the handler has no static price.
+### Flagship e2e (worker) — local anvil, not testnet
 
-`node examples/merchant-checkout.mjs` and `node examples/agent-order.mjs` exited 1 because the API and contract env vars were unset. `node examples/mcp-client.mjs` exited 0 and printed the eight tool names. No transaction hash was produced.
+1. Happy path: all nodes executed, receipts verified, settled; indexer marks `SETTLED`. Balance deltas (tUSD8 base units):
+   payer -2,000,000; providers +300,000 / +200,000 / +250,000; fee recipient +20,000; merchant +1,230,000; escrow liabilities 0.
+2. Primary provider fails: planned fallback used (+350,000), still within budget.
+3. Fabricated delivery (receipt hash != output): no settlement, `REFUND_PENDING`, payer refund, `REFUNDED`.
+4. Agent revoked on chain: refused before any provider call.
+5. Valid `OrderFunded` log with terms that differ from the plan: recorded as mismatch, no state change.
+6. Revoked platform grant blocks execution; over-budget plans rejected before funding.
+
+### Web API (real handler, real Postgres)
+
+Unauthenticated/CSRF-less/cross-origin writes rejected; org B cannot read/issue org A's invoice or select org A;
+multi-org users must select an org; viewer writes denied; invoice issue yields owner-scoped `paymentId` equal to
+`paymentIdOf(...)`; admin routes need platform operator; published versions immutable and orders take economics from
+the published version; margin-breaking economics rejected (422); plan fails closed (503) without escrow config;
+malformed confirmations rejected; concurrent SIWE verify -> exactly one session; 21st challenge from one client -> 429.
+
+## Screenshots (local `next start`, headless Chrome)
+
+`docs/screenshots/{home,how-it-works,app,security,developers}-{desktop,mobile}.png` (1440x1000 and 390x844).
+
+## Not evidenced
+
+- No Aevum deployment, no testnet transaction hash, no explorer verification.
+- No public URL.
+- Browser wallet signing (approve/fund/pay) was not automated; it is typechecked and built only.
+- GitHub Actions results for this branch: see the PR checks.

@@ -1,35 +1,49 @@
 # Deployment
 
-Retrieval date: 7 December 2026.
+Updated 9 December 2026 (IST). **No Aevum deployment and no public web deployment were performed.** Both need owner
+actions listed at the end. Never paste a private key into chat, the repo, CI logs, or client code.
 
-No Aevum deployment was performed. Do not paste a private key into this environment to do one. `contracts/script/Deploy.s.sol` reads `DEPLOYER_PRIVATE_KEY` and refuses a mock token on chain id 44005. This workstream did not run it.
+## Network (verified by RPC reads, see `docs/EVIDENCE.md`)
 
-## Network
+- Chain id 44005 (`0xabe5`), RPC `https://rpc-test.qday.info`, Shanghai EVM, legacy type-0 transactions
+- tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483`, 6 decimals
+- Explorer `https://explorer-test.qday.info`, faucet `https://faucet.qday.info/`
 
-- Chain id: 44005
-- RPC: `https://rpc-test.qday.info`
-- Token: tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483`, 6 decimals
-- EVM: Shanghai
-- Transaction type: legacy type 0
-- Explorer: `https://explorer-test.qday.info` (verification of SETTLARK source is not claimed)
-- Faucet: `https://faucet.qday.info/`
+## Order of operations
 
-Leave `CHECKOUT_ADDRESS`, `ESCROW_ADDRESS`, `CLAIM_ESCROW_ADDRESS`, `BATCH_PAYOUT_ADDRESS`, and `SUBSCRIPTION_ADDRESS` empty until a dedicated test wallet deploys them. The indexer ignores unset addresses. `DEPLOY_BLOCK` is the backfill start when set. If it is unset, the first checkpoint is the current head and history is not scanned.
+1. **Contracts** (dedicated funded *test* deployer, key only in your shell/secret store):
+   ```bash
+   pnpm contracts:bootstrap && pnpm contracts:build && pnpm contracts
+   DEPLOYER_PRIVATE_KEY=... GUARDIAN_ADDRESS=0x... TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483 \
+     forge script contracts/script/Deploy.s.sol --root contracts --rpc-url aevum --broadcast --legacy
+   ```
+   The script refuses a non-official token on 44005. Record the five addresses and the deployment block.
+2. **Database**: managed Postgres. Run migrations once as an explicit step: `DATABASE_URL=... pnpm db:migrate`.
+3. **Web** (Next.js, e.g. Vercel): set the web env below; build `pnpm --filter @settlark/web build`.
+4. **Worker** (long-running host): `pnpm --filter @settlark/worker start` with the worker env.
+5. **Providers** (long-running host): `pnpm --filter @settlark/providers start`. Each provider then has to be registered
+   in the app (Router -> Provider) with its public HTTPS endpoint; the app shows the attestation secret once — configure
+   the same value as `PROVIDER_<ID>_SECRET` and the returned id as `PROVIDER_<ID>_ID`.
+6. Smoke: `GET /api/health` (liveness) and `GET /api/health?ready=1` (must show `contracts: deployed`).
 
-## Local process
+## Environment
 
-Postgres is described in `docker-compose.yml`. On 7 December 2026 Docker Desktop's engine was not running (`dockerDesktopLinuxEngine` pipe missing), so Postgres was not started and the worker was not executed against a database.
+Web: `DATABASE_URL`, `APP_ORIGIN` (https), `SETTLARK_ENV=production`, `SESSION_SECRET` (>=32 chars),
+`ENCRYPTION_KEY` (>=32 chars), `CHAIN_ID=44005`, `RPC_URL`, `WORKER_ADDRESS` (public address of the worker signer, used as
+escrow `agent`), `FEE_RECIPIENT_ADDRESS`, and `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_TUSD8_ADDRESS`,
+`NEXT_PUBLIC_CHECKOUT_ADDRESS`, `NEXT_PUBLIC_ESCROW_ADDRESS`, `NEXT_PUBLIC_CLAIM_ESCROW_ADDRESS`,
+`NEXT_PUBLIC_BATCH_PAYOUT_ADDRESS`, `NEXT_PUBLIC_SUBSCRIPTION_ADDRESS`.
 
-Copy `.env.example` to the environment of each process. `ENCRYPTION_KEY` must be at least 32 characters. `PAYROLL_EXECUTION` and `SUBSCRIPTION_EXECUTION` stay off unless the value is exactly `true`. `WORKER_SIGNER_KEY` must not be an Anvil public key when `CHAIN_ID` is 44005.
+Worker: `DATABASE_URL`, `CHAIN_ID`, `RPC_URL`, the five `*_ADDRESS` values (server names without `NEXT_PUBLIC_` are
+accepted and must equal the public ones), `DEPLOY_BLOCK`, `ENCRYPTION_KEY` (same as web), `WORKER_SIGNER_KEY` (host
+secret store only; Anvil keys are refused on 44005), `PAYROLL_EXECUTION=false`, `SUBSCRIPTION_EXECUTION=false`.
 
-Demo providers:
+Providers: `PROVIDER_FX_PRIMARY_RECIPIENT|SECRET|ID`, `PROVIDER_STATS_RECIPIENT|SECRET|ID`,
+`PROVIDER_REPORT_RECIPIENT|SECRET|ID`, optional `PROVIDER_FX_MODE=live`.
 
-```text
-pnpm --filter @settlark/providers market
-pnpm --filter @settlark/providers stats
-pnpm --filter @settlark/providers report
-```
+## Owner actions required
 
-They listen on 127.0.0.1 ports 8781, 8782, and 8783. Set `PROVIDER_QUOTE_SECRET` or quote routes return 500 and do not invent a signature.
-
-The worker is `pnpm --filter @settlark/worker start`. It exits if `DATABASE_URL` is missing.
+- A dedicated test deployer wallet with tQDAY for gas (never the primary wallet).
+- A worker signer wallet with tQDAY; a test payer wallet with tUSD8 for the demo journey.
+- Approval and accounts for web hosting, managed Postgres and a worker/provider host.
+- The secrets above, entered directly into each host's secret store.
