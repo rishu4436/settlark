@@ -15,7 +15,7 @@ export async function dispatch(sql: Sql, env: Env, job: JobRow, client: PublicCl
     if (!client) throw new Error("reward job needs the configured HTTPS RPC");
     return handleReward(sql, client, contracts, head, job);
   }
-  if (job.type === "agent_settle") return handleAgent(sql, env, job);
+  if (job.type === "agent_execute" || job.type === "agent_settle") return handleAgent(sql, env, job);
   if (job.type === "webhook") return handleWebhook(sql, env, job);
   if (job.type === "payroll") return handlePayroll(sql, env, job);
   if (job.type === "subscription") return handleSubscription(sql, env, job);

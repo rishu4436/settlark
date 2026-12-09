@@ -50,10 +50,17 @@ function eqAddr(a: unknown, b: unknown): boolean {
   return typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
 }
 
+/** Decoded args may arrive as bigint (viem) or as decimal strings (stored JSON). Anything else is rejected. */
+export function toBig(a: unknown): bigint | null {
+  if (typeof a === "bigint") return a;
+  if (typeof a === "number" && Number.isSafeInteger(a) && a >= 0) return BigInt(a);
+  if (typeof a === "string" && /^\d{1,78}$/.test(a)) return BigInt(a);
+  return null;
+}
+
 function eqBig(a: unknown, b: bigint): boolean {
-  if (typeof a === "bigint") return a === b;
-  if (typeof a === "number" && Number.isSafeInteger(a)) return BigInt(a) === b;
-  return false;
+  const v = toBig(a);
+  return v !== null && v === b;
 }
 
 export function verifyEvent(actual: DecodedEvent, expected: Expectation): VerifyResult {
@@ -92,8 +99,8 @@ export function verifyEvent(actual: DecodedEvent, expected: Expectation): Verify
       break;
     case "OrderSettled": {
       id("orderId", expected.orderId);
-      const cost = a.providerCost;
-      if (typeof cost !== "bigint" || cost > expected.maxProviderCost) m.push("providerCost above funded budget");
+      const cost = toBig(a.providerCost);
+      if (cost === null || cost > expected.maxProviderCost) m.push("providerCost above funded budget");
       big("fee", expected.platformFee);
       if (expected.expectedDeliveryHash) id("deliveryHash", expected.expectedDeliveryHash);
       if (expected.expectedMerchantNet != null) big("merchantNet", expected.expectedMerchantNet);

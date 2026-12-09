@@ -14,3 +14,4 @@ export * from "./attestation";
 export * from "./outputSchemas";
 export * from "./settlement";
 export * from "./reconcile";
+export * from "./versioning";

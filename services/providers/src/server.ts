@@ -20,7 +20,8 @@ const specs = [
 for (const spec of specs) {
   const upper = spec.id.toUpperCase().replace(/-/g, "_");
   const provider = createProvider({
-    providerId: spec.id,
+    // Must equal the provider's registry id on the platform; quotes are bound to it.
+    providerId: process.env[`PROVIDER_${upper}_ID`]?.trim() || spec.id,
     recipient: required(`PROVIDER_${upper}_RECIPIENT`) as `0x${string}`,
     secret: required(`PROVIDER_${upper}_SECRET`),
     serviceType: spec.type,

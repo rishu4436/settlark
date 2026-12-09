@@ -127,6 +127,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@settlark/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@settlark/chain':
         specifier: workspace:*
         version: link:../../packages/chain
@@ -140,6 +143,12 @@ importers:
         specifier: 2.58.10
         version: 2.58.10(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
     devDependencies:
+      '@settlark/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@settlark/providers':
+        specifier: workspace:*
+        version: link:../../services/providers
       '@types/node':
         specifier: 22.18.6
         version: 22.18.6
@@ -149,6 +158,9 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+      vitest:
+        specifier: 3.2.4
+        version: 3.2.4(@types/debug@4.1.13)(@types/node@22.18.6)(jiti@1.21.7)(tsx@4.20.5)(yaml@2.9.1)
 
   packages/agent:
     dependencies:

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, describe, expect, it } from "vitest";
 import { outputHashOf, validateOutput, verifyReceipt } from "@settlark/core";
 import { createProvider, fixtureFx, marketHandler, reportHandler, serveProvider, statsHandler, type Fault } from "../src/index.js";
@@ -24,10 +25,10 @@ describe("demo providers", () => {
   it("quotes, executes and signs a receipt bound to the output over HTTP", async () => {
     const { server, url } = await serveProvider(market);
     servers.push(server);
-    const quote = await (await fetch(`${url}/quote`, { method: "POST", body: JSON.stringify({ requestId: "r1", nodeId: "market", workflowHash: WF }) })).json();
+    const quote = (await (await fetch(`${url}/quote`, { method: "POST", body: JSON.stringify({ requestId: "r1", nodeId: "market", workflowHash: WF }) })).json()) as any;
     const res = await fetch(`${url}/execute`, { method: "POST", body: JSON.stringify({ quote, orderId: ORDER, inputs: {} }) });
     expect(res.status).toBe(200);
-    const { output, receipt } = await res.json();
+    const { output, receipt } = (await res.json()) as any;
     expect(validateOutput("fx-rates.v1", output).ok).toBe(true);
     const check = verifyReceipt(receipt, output, {
       secret: SECRET, providerId: "fx-primary", orderId: ORDER, nodeId: "market", workflowHash: WF,
@@ -36,7 +37,7 @@ describe("demo providers", () => {
     expect(check.ok).toBe(true);
     // idempotent retry, but the same quote cannot be reused for a different order
     const again = await fetch(`${url}/execute`, { method: "POST", body: JSON.stringify({ quote, orderId: ORDER, inputs: {} }) });
-    expect((await again.json()).receipt.signature).toBe(receipt.signature);
+    expect(((await again.json()) as any).receipt.signature).toBe(receipt.signature);
     const other = await fetch(`${url}/execute`, { method: "POST", body: JSON.stringify({ quote, orderId: `0x${"3".repeat(64)}`, inputs: {} }) });
     expect(other.status).toBe(409);
     const forged = await fetch(`${url}/execute`, { method: "POST", body: JSON.stringify({ quote: { ...quote, body: { ...quote.body, amount: "1" } }, orderId: ORDER, inputs: {} }) });

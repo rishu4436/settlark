@@ -1,6 +1,6 @@
-import { encodeFunctionData, keccak256, stringToBytes, type Hex } from "viem";
+import { encodeFunctionData, getAddress, type Hex } from "viem";
 import { parsePayrollCsv, payrollTotal } from "@settlark/core";
-import { batchAbi } from "@settlark/chain";
+import { batchAbi, hashPayoutRows, refOf } from "@settlark/chain";
 import { submitLegacyCall } from "./chainTx.js";
 import type { Sql } from "./db.js";
 import type { Env } from "./env.js";
@@ -13,8 +13,8 @@ export async function handlePayroll(sql: Sql, env: Env, job: JobRow): Promise<st
   const batchId = jobPayload(job).batchId;
   if (typeof batchId !== "string") throw new PermanentJobError("payroll job has no batch");
   if (!env.batchPayout) throw new PermanentJobError("BATCH_PAYOUT_ADDRESS is not configured");
-  const batches = await sql<{ id: string; status: string; tx_hash: string | null }[]>`
-    select id, status, tx_hash from payroll_batches where id = ${batchId}
+  const batches = await sql<{ id: string; status: string; tx_hash: string | null; total: string; rows_hash: string | null; batch_key: string | null; expiry: Date | null }[]>`
+    select id, status, tx_hash, total, rows_hash, batch_key, expiry from payroll_batches where id = ${batchId}
   `;
   const batch = batches[0];
   if (!batch) throw new PermanentJobError("payroll batch not found");
@@ -24,18 +24,26 @@ export async function handlePayroll(sql: Sql, env: Env, job: JobRow): Promise<st
     select recipient, amount from payroll_rows where batch_id = ${batch.id} order by id
   `;
   const parsed = parsePayrollCsv(rowRecords.map((row) => `${row.recipient},${row.amount}`).join("\n"));
-  const onChainId = keccak256(stringToBytes(batch.id));
+  const rows = parsed.map((row) => ({ recipient: getAddress(row.recipient), amount: row.amount }));
+  const rowsHash = hashPayoutRows(rows);
+  // The approver approved exactly these rows: the hash and total recorded at approval must still match.
+  if (!batch.rows_hash || batch.rows_hash.toLowerCase() !== rowsHash.toLowerCase()) throw new PermanentJobError("payroll rows changed after approval");
+  const total = payrollTotal(parsed);
+  if (total.toString() !== BigInt(batch.total).toString()) throw new PermanentJobError("payroll total differs from the approved total");
+  if (!batch.expiry || batch.expiry.getTime() <= Date.now()) throw new PermanentJobError("payroll approval has expired");
+  const onChainId = (batch.batch_key as Hex | null) ?? refOf("payroll", batch.id);
+  if (!batch.batch_key) await sql`update payroll_batches set batch_key = ${onChainId} where id = ${batch.id} and batch_key is null`;
   const data = encodeFunctionData({
     abi: batchAbi,
     functionName: "execute",
-    args: [onChainId, parsed.map((row) => ({ recipient: row.recipient, amount: row.amount }))],
+    args: [onChainId, rows, rowsHash, total, BigInt(Math.floor(batch.expiry.getTime() / 1000))],
   });
   const outcome = await submitLegacyCall(sql, env, {
     chainId: env.chainId,
     intentKey: `payroll:${batch.id}`,
     to: env.batchPayout,
     data,
-    payload: { kind: "batch.execute", batchId: batch.id, onChainId, total: payrollTotal(parsed).toString() },
+    payload: { kind: "batch.execute", batchId: batch.id, onChainId, rowsHash, total: total.toString() },
   });
   if (outcome.state === "reverted") {
     if (batch.tx_hash && outcome.txHash && batch.tx_hash.toLowerCase() === outcome.txHash.toLowerCase()) {
