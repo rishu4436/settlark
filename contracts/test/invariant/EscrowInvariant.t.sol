@@ -175,14 +175,14 @@ contract EscrowInvariantTest is StdInvariant, Test {
         targetContract(address(handler));
     }
 
-    /// Non-vacuity: across the campaign the handler must actually move money through the escrow.
+    /// Logging only. A single random run may legitimately contain only pause/warp calls, so per-run non-vacuity is
+    /// not asserted here; EscrowHandlerSmokeTest proves the handler moves money through every escrow path.
     function afterInvariant() external {
         emit log_named_uint("successful reserves", handler.okReserve());
         emit log_named_uint("successful spends", handler.okSpend());
         emit log_named_uint("successful settlements", handler.okSettle());
         emit log_named_uint("successful refunds", handler.okRefund());
         emit log_named_uint("orders", handler.ordersLength());
-        assertGt(handler.ordersLength() + handler.okReserve() + handler.okSettle() + handler.okRefund(), 0);
     }
 
     /// Solvency: the escrow always holds at least its liabilities.
