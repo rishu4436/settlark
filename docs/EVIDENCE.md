@@ -160,6 +160,18 @@ Token deltas read on chain: payer -200,000; merchant +123,000; fee recipient +2,
 Wallet balances afterwards (tQDAY / tUSD8): deployer 2.99408 / 0.246; worker 2.99930 / 0; payer 2.99860 / 1.6; fee
 recipient 0 / 0.004.
 
+## Browser smoke (real Chrome via Playwright) and the /sign-in crash fix
+
+First hosted deploy returned HTTP 200 but `/sign-in` crashed on the client ("Application error: a client-side
+exception"): `WalletPicker` passed a `getSnapshot` that built a new array on every call to `useSyncExternalStore`, so
+React looped (minified React error #185, max update depth). `curl` could not see it. Fixed in `lib/wallets.ts` (cached,
+referentially stable snapshot), added route/global error boundaries, a unit test (`apps/web/test/wallets.test.ts`) and
+`apps/web/e2e/smoke.mjs` (`pnpm --filter @settlark/web smoke`, also run in CI): it opens 18 routes in Chrome with an
+EIP-6963 wallet announced, opens the wallet picker on `/sign-in`, and fails on any uncaught page error, console error
+or "Application error" screen. Against https://settlark.vercel.app after redeploy (commit `1c49ff8`): all routes ok
+(`docs/screenshots/live-home-after-fix.png`, `docs/screenshots/live-sign-in-after-fix.png`). The same smoke run against
+the pre-fix build fails on `/sign-in`.
+
 ## Not evidenced
 
 - No explorer source verification of the contracts.
