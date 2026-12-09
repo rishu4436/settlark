@@ -8,6 +8,8 @@ agent-commerce workflow: signed provider quotes -> deterministic plan -> capped 
 
 ## Ready
 
+- Contracts deployed on Aevum testnet (block 5297671) with a real fund + settle journey (`docs/EVIDENCE.md`).
+
 - Corrected contracts with regression, fuzz and invariant tests; fork tests against the real tUSD8.
 - End-to-end flagship flow verified locally (anvil + Postgres + HTTP providers) with exact balance deltas.
 - Capability-based multi-tenant API, replay-safe sign-in, shared rate limiting, canonical chain-event verification.
@@ -15,9 +17,8 @@ agent-commerce workflow: signed provider quotes -> deterministic plan -> capped 
 
 ## Blocking a full hackathon "GO"
 
-- Contracts are not deployed on Aevum (needs a funded test deployer + approval).
 - No public HTTPS app (needs hosting, managed Postgres and secrets).
-- No real testnet transaction evidence yet.
+- Only one real testnet journey so far (happy path, local providers).
 
 ## Not claimed
 

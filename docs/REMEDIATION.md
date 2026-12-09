@@ -67,8 +67,8 @@ Also: primary failure -> fallback (+350,000 to fallback provider); fabricated re
 
 | Item | Status | What is needed |
 |---|---|---|
-| Contract deployment on Aevum 44005 | BLOCKED_EXTERNAL | A dedicated, funded **test** deployer wallet (tQDAY for gas) whose key lives only in the owner's secret store; owner approval to run `contracts/script/Deploy.s.sol`. |
-| Real funding/settlement journeys | BLOCKED_EXTERNAL | Deployed addresses + test payer wallet with tUSD8 + worker signer with tQDAY. |
+| Contract deployment on Aevum 44005 | TESTNET_VERIFIED | Done 9 Dec 2026, block 5297671 (`docs/DEPLOYMENT.md`). Source verification on the explorer not done. |
+| Real funding/settlement journeys | TESTNET_VERIFIED (one happy-path run, 0.2 tUSD8) | `docs/EVIDENCE.md`. Fallback/refund/revocation remain local-only. More tUSD8 allows more runs. |
 | Public web app | BLOCKED_EXTERNAL | Hosting account approval (e.g. Vercel), managed Postgres, and the env vars in `docs/DEPLOYMENT.md`. |
 | Worker + providers hosting | BLOCKED_EXTERNAL | Long-running host (Render/Fly/VM) with the worker env and provider secrets. |
 

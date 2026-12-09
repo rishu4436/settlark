@@ -11,7 +11,7 @@ atomic transaction — or the customer is refunded. Points and referrals are app
 ## Status (9 December 2026)
 
 - **Local / fork verified.** See `docs/EVIDENCE.md`, `docs/BUILD_STATUS.md`, `docs/REMEDIATION.md`.
-- **Not deployed.** No Aevum contracts, no public URL. Owner actions are in `docs/DEPLOYMENT.md`.
+- **Contracts deployed on Aevum testnet** (block 5297671) and one real 0.2 tUSD8 journey settled; addresses in `docs/DEPLOYMENT.md`. **No public web app yet**; owner actions are listed there.
 - Not claimed: ERC-4337, paymasters, x402, ERC-8004, independent providers, production compliance, quantum resistance.
 
 ## Quick start (local)

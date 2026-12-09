@@ -2,7 +2,8 @@
 
 Updated 9 December 2026, 21:36 IST, on branch `remediation/full-build`. Environment: Linux, Node 22, pnpm 9.15.4,
 Foundry (forge/anvil) with solc 0.8.28 (Shanghai), PostgreSQL 17 on 127.0.0.1. Every number below was produced by a
-command in this session. Nothing here is a testnet transaction.
+command in this session. The two sections "Aevum testnet deployment" and "Testnet journey" below are real Aevum testnet
+transactions (chain 44005, tQDAY/tUSD8 have no cash value); everything else is local or fork.
 
 ## Network reads (Aevum testnet RPC `https://rpc-test.qday.info`)
 
@@ -63,9 +64,60 @@ malformed confirmations rejected; concurrent SIWE verify -> exactly one session;
 
 `docs/screenshots/{home,how-it-works,app,security,developers}-{desktop,mobile}.png` (1440x1000 and 390x844).
 
+## Aevum testnet deployment (TESTNET_VERIFIED for deployment and reads)
+
+Chain id read from the RPC (`44005`) before broadcasting. Deploy block 5297671 (all five in one block). Gas used about
+0.006 tQDAY at 1 gwei, legacy type 0.
+
+| Contract | Address | Deploy tx |
+|---|---|---|
+| SettlarkCheckout | [`0x5dB54463FE248eb218F0909591974f065f45b656`](https://explorer-test.qday.info/address/0x5dB54463FE248eb218F0909591974f065f45b656) | [`0xd0fb91670e…`](https://explorer-test.qday.info/tx/0xd0fb91670e8ccc7f1a5436375b7fd5b5e82bfc33d5c0346417ed900a61cdd7bb) |
+| SettlarkWorkflowEscrow | [`0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2`](https://explorer-test.qday.info/address/0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2) | [`0xe5edbcc302…`](https://explorer-test.qday.info/tx/0xe5edbcc3020cd57d11892333958c2a8c14a42085eb4eead4900850f1ec6c34f6) |
+| SettlarkClaimEscrow | [`0x6C69ACca1dd83abc569042781f428309900dB0ac`](https://explorer-test.qday.info/address/0x6C69ACca1dd83abc569042781f428309900dB0ac) | [`0x49519b8ffb…`](https://explorer-test.qday.info/tx/0x49519b8ffbb606fa2449efe1cb49817fcadb6c0f922537bce64e35ef1668b98e) |
+| SettlarkBatchPayout | [`0x2A44c169DB427E652B5C348A1a17245AF492e77A`](https://explorer-test.qday.info/address/0x2A44c169DB427E652B5C348A1a17245AF492e77A) | [`0xcea5edd724…`](https://explorer-test.qday.info/tx/0xcea5edd7240cda2d0f62d87290af7ffd6fc1c0b11529c27b321ace30551c7cc4) |
+| SettlarkSubscription | [`0x8e79Dfc21249228B414DEc6d4f557638AA046819`](https://explorer-test.qday.info/address/0x8e79Dfc21249228B414DEc6d4f557638AA046819) | [`0xa066babf0a…`](https://explorer-test.qday.info/tx/0xa066babf0ac95e945c776e0c02d9099fc307cfd5696d2c59c310f22d502c1c91) |
+
+Reads after deploy: code present on all five; `token()` equals the official tUSD8 on all five; escrow `guardian()` =
+deployer, `paused()` = false, `totalLiabilities()` = 0. Runtime code length equals the built artifacts; differences
+are confined to immutable slots. Source verification on the explorer: **not done**. JSON copy:
+`docs/evidence/deployment-aevum-44005.json`.
+
+## Testnet journey (TESTNET_VERIFIED): research-report order, scaled to 0.2 tUSD8
+
+Run: `apps/worker/scripts/testnet-journey.ts` (9 Dec 2026, ~22:40 IST). Providers were SETTLARK-operated local
+processes signing real HMAC quotes and receipts (fixture FX data); plan state lived in a scratch local Postgres. The
+amounts are the 2 tUSD8 reference order divided by 10 so several journeys remain affordable.
+
+| Item | Base units (6 decimals) | tUSD8 |
+|---|---|---|
+| Gross (payer pays) | 200,000 | 0.20 |
+| Max provider budget | 120,000 | 0.12 |
+| Providers: market 30,000 / statistics 20,000 / report 25,000 | 75,000 | 0.075 |
+| Platform fee (100 bps) | 2,000 | 0.002 |
+| Merchant net | 123,000 | 0.123 (61.5% of gross; floor 20%) |
+
+Observed balance deltas (read from the token on chain): payer -200,000; merchant +123,000; fee recipient +2,000;
+providers +30,000 / +20,000 / +25,000; escrow `totalLiabilities` 0 before and after; escrow status 3 (Settled);
+three steps `verified`; deliverable hash equals the committed `outputHash`; order reached SETTLED only after the
+indexer saw the final `OrderSettled` log (5 confirmations).
+
+| Step | Tx | Block |
+|---|---|---|
+| Payer approves exactly the gross | [`0x07eee326…c57f`](https://explorer-test.qday.info/tx/0x07eee326365a53e6bfaed4b29187063cbc6294bd9a9bb4b13acb2c6877d0c57f) | 5297838 |
+| Payer funds escrow (`fund`) | [`0xb0b70aa3…0846`](https://explorer-test.qday.info/tx/0xb0b70aa38ba4304bc5964a53a56676bd5bb5a66fdc294b7cbd0bfb710a660846) | 5297845 |
+| Worker settles (`settle`) | [`0xbc84020b…4f9f`](https://explorer-test.qday.info/tx/0xbc84020b74d61dc3306c2894138bf386df6a6025dc894cf133affd014e9c4f9f) | 5297864 |
+
+Receipts re-read with `cast`: all three `status = true`, type 0 (legacy). Full output:
+`docs/evidence/testnet-journey-2026-12-09.json`. Not exercised on testnet: fallback, refund and revocation paths (those
+are covered on local anvil).
+
+Wallet balances afterwards (tQDAY / tUSD8): deployer 2.99408 / 0.123; worker 2.99961 / 0; payer 2.99930 / 1.8; fee
+recipient 0 / 0.002. (Merchant net went to the deployer address.) The three provider payout addresses were generated for the demo; their keys
+are in a chmod-600 file outside the repo.
+
 ## Not evidenced
 
-- No Aevum deployment, no testnet transaction hash, no explorer verification.
-- No public URL.
+- No explorer source verification of the contracts.
+- No public URL; no hosted worker or providers.
 - Browser wallet signing (approve/fund/pay) was not automated; it is typechecked and built only.
 - GitHub Actions results for this branch: see the PR checks.

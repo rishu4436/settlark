@@ -1,13 +1,47 @@
 # Deployment
 
-Updated 9 December 2026 (IST). **No Aevum deployment and no public web deployment were performed.** Both need owner
-actions listed at the end. Never paste a private key into chat, the repo, CI logs, or client code.
+Updated 9 December 2026 (IST). **Contracts are deployed on Aevum testnet (chain 44005).** The public web app and the worker/provider hosts are not deployed (need owner accounts and approval; see the end). Never paste a private key into chat, the repo, CI logs, or client code.
 
 ## Network (verified by RPC reads, see `docs/EVIDENCE.md`)
 
 - Chain id 44005 (`0xabe5`), RPC `https://rpc-test.qday.info`, Shanghai EVM, legacy type-0 transactions
 - tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483`, 6 decimals
 - Explorer `https://explorer-test.qday.info`, faucet `https://faucet.qday.info/`
+
+## Deployed contracts (Aevum testnet, chain 44005, deployed 9 Dec 2026 ~22:32 IST)
+
+All five transactions are in block **5297671** (deploy block; use `DEPLOY_BLOCK=5297671`). Deployer, guardian (pause
+only) and merchant in the demo: `0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110`. Worker/escrow agent
+`0x8Fb6987FDbE3FF3554E5B71E025Ae10cd0926F27`. Fee recipient `0x28F5782af5571a0cD085A323E25755a1BdBa5514`. Token:
+official tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483`. Machine-readable copy: `docs/evidence/deployment-aevum-44005.json`.
+
+| Contract | Address | Deploy tx |
+|---|---|---|
+| SettlarkCheckout | [`0x5dB54463FE248eb218F0909591974f065f45b656`](https://explorer-test.qday.info/address/0x5dB54463FE248eb218F0909591974f065f45b656) | [`0xd0fb91670e…`](https://explorer-test.qday.info/tx/0xd0fb91670e8ccc7f1a5436375b7fd5b5e82bfc33d5c0346417ed900a61cdd7bb) |
+| SettlarkWorkflowEscrow | [`0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2`](https://explorer-test.qday.info/address/0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2) | [`0xe5edbcc302…`](https://explorer-test.qday.info/tx/0xe5edbcc3020cd57d11892333958c2a8c14a42085eb4eead4900850f1ec6c34f6) |
+| SettlarkClaimEscrow | [`0x6C69ACca1dd83abc569042781f428309900dB0ac`](https://explorer-test.qday.info/address/0x6C69ACca1dd83abc569042781f428309900dB0ac) | [`0x49519b8ffb…`](https://explorer-test.qday.info/tx/0x49519b8ffbb606fa2449efe1cb49817fcadb6c0f922537bce64e35ef1668b98e) |
+| SettlarkBatchPayout | [`0x2A44c169DB427E652B5C348A1a17245AF492e77A`](https://explorer-test.qday.info/address/0x2A44c169DB427E652B5C348A1a17245AF492e77A) | [`0xcea5edd724…`](https://explorer-test.qday.info/tx/0xcea5edd7240cda2d0f62d87290af7ffd6fc1c0b11529c27b321ace30551c7cc4) |
+| SettlarkSubscription | [`0x8e79Dfc21249228B414DEc6d4f557638AA046819`](https://explorer-test.qday.info/address/0x8e79Dfc21249228B414DEc6d4f557638AA046819) | [`0xa066babf0a…`](https://explorer-test.qday.info/tx/0xa066babf0ac95e945c776e0c02d9099fc307cfd5696d2c59c310f22d502c1c91) |
+
+On-chain verification (reads, 9 Dec 2026): RPC chain id 44005; every contract has code; each `token()` returns the
+official tUSD8; escrow `guardian()` is the deployer, `paused()` false, `totalLiabilities()` 0. Deployed runtime code has
+the same length as the freshly built artifacts, and the byte differences are the immutable slots. Explorer **source
+verification was not performed**; explorer links are constructed from the documented explorer URL and were not
+checked in a browser. The guardian is a testnet-only key held by the owner; use a separate guardian address for anything
+beyond testnet.
+
+Public addresses for env files:
+
+```
+CHECKOUT_ADDRESS=0x5dB54463FE248eb218F0909591974f065f45b656
+ESCROW_ADDRESS=0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2
+CLAIM_ESCROW_ADDRESS=0x6C69ACca1dd83abc569042781f428309900dB0ac
+BATCH_PAYOUT_ADDRESS=0x2A44c169DB427E652B5C348A1a17245AF492e77A
+SUBSCRIPTION_ADDRESS=0x8e79Dfc21249228B414DEc6d4f557638AA046819
+DEPLOY_BLOCK=5297671
+WORKER_ADDRESS=0x8Fb6987FDbE3FF3554E5B71E025Ae10cd0926F27
+FEE_RECIPIENT_ADDRESS=0x28F5782af5571a0cD085A323E25755a1BdBa5514
+```
 
 ## Order of operations
 
@@ -17,7 +51,10 @@ actions listed at the end. Never paste a private key into chat, the repo, CI log
    DEPLOYER_PRIVATE_KEY=... GUARDIAN_ADDRESS=0x... TUSD8_ADDRESS=0x456569838f1d43009A91ebA4263147Afd7233483 \
      forge script contracts/script/Deploy.s.sol --root contracts --rpc-url aevum --broadcast --legacy
    ```
-   The script refuses a non-official token on 44005. Record the five addresses and the deployment block.
+   The script refuses a non-official token on 44005. Record the five addresses and the deployment block. (Done for the
+   current deployment; `GUARDIAN_ADDRESS` was the deployer address.)
+   Demo journey: `apps/worker/scripts/testnet-journey.ts` (see `docs/EVIDENCE.md`); it needs the payer and worker keys in
+   the environment and refuses to run unless the RPC reports chain 44005.
 2. **Database**: managed Postgres. Run migrations once as an explicit step: `DATABASE_URL=... pnpm db:migrate`.
 3. **Web** (Next.js, e.g. Vercel): set the web env below; build `pnpm --filter @settlark/web build`.
 4. **Worker** (long-running host): `pnpm --filter @settlark/worker start` with the worker env.
@@ -43,7 +80,7 @@ Providers: `PROVIDER_FX_PRIMARY_RECIPIENT|SECRET|ID`, `PROVIDER_STATS_RECIPIENT|
 
 ## Owner actions required
 
-- A dedicated test deployer wallet with tQDAY for gas (never the primary wallet).
-- A worker signer wallet with tQDAY; a test payer wallet with tUSD8 for the demo journey.
+- ~~Deployer, worker, payer, fee recipient wallets~~ provided and funded for testnet (done).
+- More tUSD8 for the payer if more journeys are wanted (1.8 tUSD8 remain; the demo order is 0.2).
 - Approval and accounts for web hosting, managed Postgres and a worker/provider host.
 - The secrets above, entered directly into each host's secret store.
