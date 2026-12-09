@@ -40,12 +40,13 @@ contract AevumForkTest is Test {
         address buyer = makeAddr("buyer");
         SettlarkCheckout checkout = new SettlarkCheckout(address(TUSD8));
         deal(address(TUSD8), buyer, 5e6);
-        bytes32 id = keccak256("fork-invoice");
         vm.prank(merchant);
-        checkout.create(id, buyer, 2e6, uint64(block.timestamp + 1 days), keccak256("terms"));
+        bytes32 id = checkout.create(
+            keccak256("fork-invoice"), buyer, 2e6, uint64(block.timestamp + 1 days), keccak256("terms")
+        );
         vm.startPrank(buyer);
         TUSD8.approve(address(checkout), 2e6);
-        checkout.pay(id);
+        checkout.pay(id, merchant, 2e6, keccak256("terms"));
         vm.stopPrank();
         assertEq(TUSD8.balanceOf(merchant), 2e6);
     }
@@ -84,7 +85,7 @@ contract AevumForkTest is Test {
 
         vm.startPrank(payer);
         TUSD8.approve(address(escrow), 2e6);
-        escrow.fund(keccak256("fork-order"), terms, caps);
+        bytes32 orderId = escrow.fund(keccak256("fork-order"), terms, caps);
         vm.stopPrank();
 
         SettlarkWorkflowEscrow.SettlementRow[] memory rows = new SettlarkWorkflowEscrow.SettlementRow[](5);
@@ -94,9 +95,12 @@ contract AevumForkTest is Test {
         rows[3] = SettlarkWorkflowEscrow.SettlementRow(feeTo, 20_000, SettlarkWorkflowEscrow.RowKind.Fee);
         rows[4] = SettlarkWorkflowEscrow.SettlementRow(merchant, 780_000, SettlarkWorkflowEscrow.RowKind.Merchant);
         vm.prank(agent);
-        escrow.settle(keccak256("fork-order"), rows, 0, keccak256("fork-delivery"));
+        escrow.settle(orderId, rows, 0, keccak256("fork-output"), keccak256("fork-receipt"));
         assertEq(TUSD8.balanceOf(merchant), 780_000);
-        assertEq(TUSD8.balanceOf(data) + TUSD8.balanceOf(compute) + TUSD8.balanceOf(analytics) + TUSD8.balanceOf(feeTo), 1_220_000);
+        assertEq(
+            TUSD8.balanceOf(data) + TUSD8.balanceOf(compute) + TUSD8.balanceOf(analytics) + TUSD8.balanceOf(feeTo),
+            1_220_000
+        );
         assertEq(TUSD8.balanceOf(address(escrow)), 0);
     }
 }

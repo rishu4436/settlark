@@ -10,11 +10,12 @@ via_ir = true
 fs_permissions = [{ access = "read", path = "./" }]
 
 [profile.default.fuzz]
-runs = 128
+runs = 256
 
-[invariant]
-runs = 32
-depth = 16
+[profile.default.invariant]
+runs = 128
+depth = 48
+fail_on_revert = false
 
 [rpc_endpoints]
 aevum = "https://rpc-test.qday.info"

@@ -23,6 +23,11 @@ contract Deploy is Script {
             console2.log("MockUSD8", token);
         }
         require(token != address(0), "token");
+        // Fail closed: on Aevum only the official tUSD8 address is accepted, even if another token reports 6 decimals.
+        if (block.chainid == 44005) {
+            require(token == 0x456569838f1d43009A91ebA4263147Afd7233483, "aevum requires official tUSD8");
+            require(token.code.length > 0, "tUSD8 has no code");
+        }
         SettlarkCheckout checkout = new SettlarkCheckout(token);
         SettlarkWorkflowEscrow escrow = new SettlarkWorkflowEscrow(token, guardian);
         SettlarkClaimEscrow claims = new SettlarkClaimEscrow(token);
