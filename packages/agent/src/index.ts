@@ -186,3 +186,69 @@ export function planOrder(graph: WorkflowGraph, quotes: CandidateQuote[], policy
   const body = { version: 1 as const, selections, caps, economics, maxPerAction: maxPerAction.toString(), expiresAt };
   return { ok: true, ...body, rejected, planHash: sha256Hex(canonicalJson(body)) };
 }
+
+export type EscrowParties = {
+  payer: `0x${string}`;
+  merchant: `0x${string}`;
+  agent: `0x${string}`;
+  feeRecipient: `0x${string}`;
+  expiry: bigint;
+  policyVersion: bigint;
+  workflowHash: `0x${string}`;
+};
+
+export type EscrowTermsDraft = {
+  terms: {
+    payer: `0x${string}`;
+    merchant: `0x${string}`;
+    agent: `0x${string}`;
+    feeRecipient: `0x${string}`;
+    grossPrice: bigint;
+    maxProviderCost: bigint;
+    platformFee: bigint;
+    maxPerAction: bigint;
+    minMarginBps: number;
+    expiry: bigint;
+    policyVersion: bigint;
+    workflowHash: `0x${string}`;
+  };
+  caps: { account: `0x${string}`; cap: bigint }[];
+};
+
+/**
+ * Turns an accepted plan into escrow terms and recipient caps that satisfy the escrow's _validate rules:
+ * merchant cap = gross - fee, fee recipient cap = fee exactly (omitted when fee = 0), provider caps from the plan.
+ * recipientsHash is computed by the chain package (hashRecipientCaps) to keep ABI encoding in one place.
+ */
+export function escrowTermsFromPlan(plan: PlanOk, parties: EscrowParties, minMarginBps: number): EscrowTermsDraft {
+  const gross = BigInt(plan.economics.gross);
+  const fee = BigInt(plan.economics.fee);
+  const lower = (a: string) => a.toLowerCase();
+  const reserved = new Set([lower(parties.payer), lower(parties.merchant), lower(parties.feeRecipient)]);
+  if (reserved.size !== 3) throw new Error("payer, merchant and fee recipient must be distinct");
+  const caps: { account: `0x${string}`; cap: bigint }[] = [];
+  for (const c of plan.caps) {
+    if (reserved.has(lower(c.account))) throw new Error("A provider payout address collides with the payer, merchant or fee recipient");
+    caps.push({ account: c.account, cap: BigInt(c.cap) });
+  }
+  caps.push({ account: parties.merchant, cap: gross - fee });
+  if (fee > 0n) caps.push({ account: parties.feeRecipient, cap: fee });
+  if (caps.length > 8) throw new Error("Too many recipients for one order");
+  return {
+    terms: {
+      payer: parties.payer,
+      merchant: parties.merchant,
+      agent: parties.agent,
+      feeRecipient: parties.feeRecipient,
+      grossPrice: gross,
+      maxProviderCost: BigInt(plan.economics.maxProviderCost),
+      platformFee: fee,
+      maxPerAction: BigInt(plan.maxPerAction),
+      minMarginBps,
+      expiry: parties.expiry,
+      policyVersion: parties.policyVersion,
+      workflowHash: parties.workflowHash,
+    },
+    caps,
+  };
+}

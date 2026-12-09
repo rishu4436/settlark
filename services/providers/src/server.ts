@@ -1,0 +1,33 @@
+import { createProvider, serveProvider } from "./service.js";
+import { fixtureFx, liveFx, marketHandler, reportHandler, statsHandler } from "./handlers.js";
+
+/**
+ * Runs the three demo providers. Secrets and payout addresses come from the environment only.
+ * PROVIDER_FX_MODE=live uses the public Frankfurter API; anything else uses the labelled fixture.
+ */
+function required(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`${name} is required`);
+  return value;
+}
+
+const live = process.env.PROVIDER_FX_MODE === "live";
+const specs = [
+  { id: "fx-primary", port: 8781, type: "market-data", schema: "fx-rates.v1", price: 300_000n, run: marketHandler(live ? liveFx : fixtureFx, live ? "live: frankfurter.app" : "fixture: deterministic snapshot") },
+  { id: "stats", port: 8782, type: "statistics", schema: "stats.v1", price: 200_000n, run: statsHandler },
+  { id: "report", port: 8783, type: "report", schema: "report.v1", price: 250_000n, run: reportHandler },
+];
+for (const spec of specs) {
+  const upper = spec.id.toUpperCase().replace(/-/g, "_");
+  const provider = createProvider({
+    providerId: spec.id,
+    recipient: required(`PROVIDER_${upper}_RECIPIENT`) as `0x${string}`,
+    secret: required(`PROVIDER_${upper}_SECRET`),
+    serviceType: spec.type,
+    outputSchema: spec.schema,
+    price: spec.price,
+    run: spec.run,
+  });
+  const { url } = await serveProvider(provider, spec.port);
+  console.log(JSON.stringify({ provider: spec.id, url }));
+}
