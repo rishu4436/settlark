@@ -14,9 +14,19 @@ function secureCookie() {
   return origin().startsWith("https://");
 }
 
-export async function readSession() {
-  const jar = await cookies();
-  const token = jar.get("sl_session")?.value;
+function cookieFrom(request: Request, name: string): string | undefined {
+  const header = request.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(rest.join("="));
+  }
+  return undefined;
+}
+
+/** Reads the session from the request's Cookie header when a Request is given (API routes, tests), otherwise from
+ *  the Next.js cookie store (server components). */
+export async function readSession(request?: Request) {
+  const token = request ? cookieFrom(request, "sl_session") : (await cookies()).get("sl_session")?.value;
   if (!token) return null;
   const db = getDb();
   const [row] = await db
@@ -39,14 +49,14 @@ export async function readSession() {
   return row ?? null;
 }
 
-export async function requireUser() {
-  const session = await readSession();
+export async function requireUser(request?: Request) {
+  const session = await readSession(request);
   if (!session) throw new HttpError("Sign in required", 401, "unauthorized");
   return session;
 }
 
 export async function requireCsrf(request: Request) {
-  const session = await requireUser();
+  const session = await requireUser(request);
   const header = request.headers.get("x-settlark-csrf") ?? "";
   if (!header || header !== session.csrf) throw new HttpError("CSRF check failed", 403, "csrf");
   assertOrigin(request);

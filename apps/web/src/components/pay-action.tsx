@@ -18,6 +18,8 @@ export function PayAction({
   kind,
   id,
   paymentId,
+  merchant,
+  termsHash,
   amount,
   apiToken,
   checkoutAddress,
@@ -26,6 +28,8 @@ export function PayAction({
   kind: "invoice" | "checkout";
   id: string;
   paymentId: string | null;
+  merchant: string;
+  termsHash: string | null;
   amount: string;
   apiToken?: string | null;
   checkoutAddress: string | null;
@@ -52,6 +56,8 @@ export function PayAction({
   const targetChain = configuredChain === 44005 || configuredChain === 31337 || configuredChain === 440050 ? configuredChain : undefined;
   const wrongChain = Boolean(isConnected && targetChain && walletChain !== targetChain);
   const payment = asBytes32(paymentId);
+  const payee = asAddress(merchant);
+  const terms = asBytes32(termsHash);
   const token = asAddress(onchainToken.data);
   const baseAmount = /^\d+$/.test(amount) ? BigInt(amount) : null;
 
@@ -94,10 +100,10 @@ export function PayAction({
   if (config.isError) return <ErrorState message={errorText(config.error)} onRetry={() => void config.refetch()} />;
 
   const shownPhase: WalletPhase = !isConnected ? "disconnected" : wrongChain ? "wrong_chain" : phase;
-  const canPay = Boolean(checkout && payment && token && baseAmount && isConnected && !wrongChain && phase !== "confirmed" && phase !== "awaiting_signature" && phase !== "submitted" && phase !== "confirming");
+  const canPay = Boolean(checkout && payment && payee && terms && token && baseAmount && isConnected && !wrongChain && phase !== "confirmed" && phase !== "awaiting_signature" && phase !== "submitted" && phase !== "confirming");
 
   async function pay() {
-    if (!checkout || !payment || !token || !baseAmount || !address) return;
+    if (!checkout || !payment || !payee || !terms || !token || !baseAmount || !address) return;
     setError(null);
     try {
       const allowance = await readContract(wagmiConfig, {
@@ -127,7 +133,8 @@ export function PayAction({
         address: checkout,
         abi: checkoutAbi,
         functionName: "pay",
-        args: [payment],
+        // pay() re-checks merchant, amount and terms on chain, so the payer cannot be switched to other terms.
+        args: [payment, payee!, baseAmount, terms!],
         chainId: knownChainId(targetChain),
       });
       setTxHash(hash);

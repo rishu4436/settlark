@@ -306,7 +306,7 @@ export function WorkflowsSection() {
         </form>
       </div>
       {sandbox ? <SandboxResult value={sandbox} /> : null}
-      <OrderForm />
+      <OrderForm workflowId={active} />
     </div>
   );
 }
@@ -469,11 +469,7 @@ function SandboxResult({ value }: { value: unknown }) {
   );
 }
 
-function OrderForm() {
-  const [gross, setGross] = useState("2.00");
-  const [fee, setFee] = useState("0.02");
-  const [maxProviderCost, setMaxProviderCost] = useState("1.38");
-  const [minMarginBps, setMinMarginBps] = useState("3000");
+function OrderForm({ workflowId }: { workflowId: string | null }) {
   const [ledger, setLedger] = useState<"aevum" | "sandbox">("aevum");
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -481,14 +477,15 @@ function OrderForm() {
   const queryClient = useQueryClient();
 
   async function submit() {
+    if (!workflowId) return;
     setBusy(true);
     setError(null);
     try {
-      const body = await api<{ order: { id: string }; note?: string }>("/api/v1/orders", {
+      const body = await api<{ order: { id: string; gross: string; fee: string }; note?: string }>("/api/v1/orders", {
         method: "POST",
-        body: JSON.stringify({ gross, fee, maxProviderCost, minMarginBps: Number(minMarginBps), ledger }),
+        body: JSON.stringify({ workflowId, ledger }),
       });
-      setResult(`${body.note ?? "Order created."} ${body.order.id}`);
+      setResult(`${body.note ?? "Order created."} Order ${body.order.id}. Plan and fund it under Router.`);
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
     } catch (reason) {
       setError(errorText(reason));
@@ -503,21 +500,7 @@ function OrderForm() {
         <h3 className="font-display text-2xl">Orders</h3>
         {ledger === "sandbox" ? <SandboxBadge /> : null}
       </div>
-      <p className="text-sm text-muted">A sandbox order cannot be confirmed on Aevum. A real order uses the Aevum ledger and stays a quote until a verified fund transaction. The amounts below are form defaults, not live volume.</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field label="Gross" hint="Decimal tUSD8.">
-          <input className="input" value={gross} onChange={(event) => setGross(event.target.value)} />
-        </Field>
-        <Field label="Fee" hint="Decimal tUSD8.">
-          <input className="input" value={fee} onChange={(event) => setFee(event.target.value)} />
-        </Field>
-        <Field label="Max provider cost" hint="Decimal tUSD8.">
-          <input className="input" value={maxProviderCost} onChange={(event) => setMaxProviderCost(event.target.value)} />
-        </Field>
-        <Field label="Minimum margin bps">
-          <input className="input" inputMode="numeric" value={minMarginBps} onChange={(event) => setMinMarginBps(event.target.value)} />
-        </Field>
-      </div>
+      <p className="text-sm text-muted">Price, fee, provider budget and margin come from the published workflow version. They cannot be edited per order. A sandbox order cannot be confirmed on Aevum.</p>
       <fieldset className="flex gap-4 text-sm">
         <legend className="sr-only">Ledger</legend>
         <label className="flex items-center gap-2">
@@ -529,8 +512,8 @@ function OrderForm() {
       </fieldset>
       {result ? <p className="text-sm">{result}</p> : null}
       {error ? <Alert>{error}</Alert> : null}
-      <Button disabled={busy} onClick={() => void submit()}>
-        {ledger === "sandbox" ? "Create sandbox order" : "Create order"}
+      <Button disabled={busy || !workflowId} onClick={() => void submit()}>
+        {!workflowId ? "Select a published workflow" : ledger === "sandbox" ? "Create sandbox order" : "Create order"}
       </Button>
     </section>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { checkoutAbi } from "@settlark/chain";
+import { checkoutAbi, paymentIdOf } from "@settlark/chain";
 import { useState } from "react";
 import { useAccount, useChainId } from "wagmi";
 import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
@@ -13,6 +13,7 @@ import { Alert, Button, Field, PhaseRail, TxLink, type WalletPhase } from "./ui"
 
 export function RegisterPayment({
   paymentId,
+  paymentRef,
   termsHash,
   amount,
   recipient,
@@ -20,6 +21,7 @@ export function RegisterPayment({
   defaultExpiry,
 }: {
   paymentId: string;
+  paymentRef: string | null;
   termsHash: string;
   amount: string;
   recipient: string;
@@ -42,8 +44,16 @@ export function RegisterPayment({
 
   async function register() {
     const id = asBytes32(paymentId);
+    const ref = asBytes32(paymentRef);
     const terms = asBytes32(termsHash);
-    if (!checkout || !id || !terms || !/^\d+$/.test(amount) || !expiry) return;
+    if (!checkout || !id || !ref || !terms || !address || !/^\d+$/.test(amount) || !expiry) return;
+    // The contract derives the payment id from (chain, checkout, msg.sender, paymentRef). Refuse to sign if the
+    // connected wallet would register a different id than the one SETTLARK issued.
+    if (target && paymentIdOf(target, checkout, address, ref).toLowerCase() !== id.toLowerCase()) {
+      setError("This wallet would register a different payment id. Connect the recipient wallet.");
+      setPhase("failed");
+      return;
+    }
     const expirySeconds = BigInt(Math.floor(new Date(expiry).getTime() / 1000));
     if (expirySeconds <= BigInt(Math.floor(Date.now() / 1000))) {
       setError("Expiry must be in the future");
@@ -58,7 +68,7 @@ export function RegisterPayment({
         address: checkout,
         abi: checkoutAbi,
         functionName: "create",
-        args: [id, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
+        args: [ref, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
         chainId: knownChainId(target),
       });
       setHash(tx);
