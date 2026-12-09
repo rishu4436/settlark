@@ -35,6 +35,8 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@settlark/core", "@settlark/chain", "@settlark/agent", "@settlark/db"],
   webpack: (config) => {
     config.resolve.alias["settlark-injected-connector"] = injectedConnector;
+    // Workspace packages use NodeNext-style ".js" specifiers for TypeScript sources.
+    config.resolve.extensionAlias = { ...(config.resolve.extensionAlias ?? {}), ".js": [".ts", ".tsx", ".js"] };
     return config;
   },
   async headers() {
