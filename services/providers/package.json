@@ -1,0 +1,17 @@
+{
+  "name": "@settlark/providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "market": "tsx src/market.ts",
+    "stats": "tsx src/stats.ts",
+    "report": "tsx src/report.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.6",
+    "tsx": "4.20.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,105 @@
+"use client";
+
+import { checkoutAbi } from "@settlark/chain";
+import { useState } from "react";
+import { useAccount, useChainId } from "wagmi";
+import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { OPEN_PAYER, asAddress, asBytes32 } from "@/lib/address";
+import { errorText } from "@/lib/http";
+import { useAppConfig } from "@/lib/queries";
+import { knownChainId, wagmiConfig } from "@/lib/wagmi";
+import { ChainPanel } from "./chain-panel";
+import { Alert, Button, Field, PhaseRail, TxLink, type WalletPhase } from "./ui";
+
+export function RegisterPayment({
+  paymentId,
+  termsHash,
+  amount,
+  recipient,
+  checkoutAddress,
+  defaultExpiry,
+}: {
+  paymentId: string;
+  termsHash: string;
+  amount: string;
+  recipient: string;
+  checkoutAddress: string | null;
+  defaultExpiry?: string | null;
+}) {
+  const config = useAppConfig();
+  const { address, isConnected } = useAccount();
+  const walletChain = useChainId();
+  const checkout = asAddress(checkoutAddress);
+  const [expiry, setExpiry] = useState(() => defaultExpiry ?? "");
+  const [phase, setPhase] = useState<WalletPhase>("idle");
+  const [detail, setDetail] = useState<string | undefined>();
+  const [hash, setHash] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const target = config.data?.chainId;
+  const wrongChain = Boolean(isConnected && target && walletChain !== target);
+  const phaseShown: WalletPhase = !isConnected ? "disconnected" : wrongChain ? "wrong_chain" : phase;
+  const sameRecipient = address && recipient.toLowerCase() === address.toLowerCase();
+
+  async function register() {
+    const id = asBytes32(paymentId);
+    const terms = asBytes32(termsHash);
+    if (!checkout || !id || !terms || !/^\d+$/.test(amount) || !expiry) return;
+    const expirySeconds = BigInt(Math.floor(new Date(expiry).getTime() / 1000));
+    if (expirySeconds <= BigInt(Math.floor(Date.now() / 1000))) {
+      setError("Expiry must be in the future");
+      setPhase("failed");
+      return;
+    }
+    setError(null);
+    try {
+      setPhase("awaiting_signature");
+      setDetail("Sign create. The contract records your wallet as the merchant.");
+      const tx = await writeContract(wagmiConfig, {
+        address: checkout,
+        abi: checkoutAbi,
+        functionName: "create",
+        args: [id, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
+        chainId: knownChainId(target),
+      });
+      setHash(tx);
+      setPhase("submitted");
+      setDetail("Registration submitted.");
+      const receipt = await waitForTransactionReceipt(wagmiConfig, { hash: tx });
+      if (receipt.status !== "success") {
+        setPhase("failed");
+        setDetail("The receipt was not successful.");
+        return;
+      }
+      setPhase("idle");
+      setDetail("The checkout contract accepted the registration. This is not a payment confirmation.");
+    } catch (reason) {
+      setPhase("failed");
+      const message = errorText(reason);
+      setDetail(message);
+      setError(message);
+    }
+  }
+
+  return (
+    <section className="grid gap-3 rounded-2xl border border-line p-4">
+      <h3 className="font-display text-2xl">Register on the checkout contract</h3>
+      <PhaseRail phase={phaseShown} detail={detail} />
+      {hash ? <TxLink hash={hash} chainId={target} /> : null}
+      {!checkout ? <p className="text-sm text-danger">Contract not deployed</p> : null}
+      {checkout && isConnected && !sameRecipient ? (
+        <p className="text-sm text-danger">Connect the recipient wallet. The contract sets the merchant to msg.sender.</p>
+      ) : null}
+      {!defaultExpiry ? (
+        <Field label="Expiry" hint="Required by the contract. The API did not choose one.">
+          <input className="input" type="datetime-local" value={expiry} onChange={(event) => setExpiry(event.target.value)} />
+        </Field>
+      ) : null}
+      {wrongChain ? <ChainPanel targetChainId={target} /> : null}
+      {!isConnected ? <p className="text-sm">Disconnected. Connect the recipient wallet before registering.</p> : null}
+      {error ? <Alert>{error}</Alert> : null}
+      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} onClick={() => void register()}>
+        Register payment
+      </Button>
+    </section>
+  );
+}

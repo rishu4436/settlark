@@ -1,0 +1,29 @@
+{
+  "name": "settlark",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SETTLARK — money without boundaries. Stablecoin financial operating system for Aevum testnet.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "pnpm --filter @settlark/web dev",
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm --filter @settlark/core test && pnpm --filter @settlark/agent test && pnpm --filter @settlark/db test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint .",
+    "format": "prettier --check .",
+    "contracts": "forge test --root contracts --match-path test/*.t.sol",
+    "contracts:fork": "forge test --root contracts --match-path test/fork/*.t.sol",
+    "db:migrate": "pnpm --filter @settlark/db migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.35.0",
+    "eslint": "9.35.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.44.0"
+  }
+}

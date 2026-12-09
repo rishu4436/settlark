@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Core tests
+        run: pnpm --filter @settlark/core test
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+      - name: Forge build
+        run: forge build --root contracts
+      - name: Forge unit tests
+        run: forge test --root contracts --match-path "test/*.t.sol"
+      - name: Shanghai runtime check
+        run: node tools/check-shanghai.mjs
+      - name: Next build
+        run: pnpm --filter @settlark/web build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          SETTLARK_ENV: development
+          CHAIN_ID: "44005"
+          RPC_URL: https://rpc-test.qday.info
+          DATABASE_URL: postgresql://settlark:settlark@127.0.0.1:5432/settlark

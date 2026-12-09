@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { Figtree, Fraunces } from "next/font/google";
+import { headers } from "next/headers";
+import { cookieToInitialState } from "wagmi";
+import { TestnetBanner } from "@/components/banner";
+import { Providers } from "@/components/providers";
+import { wagmiConfig } from "@/lib/wagmi";
+import "./globals.css";
+
+const display = Fraunces({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-display",
+  weight: ["500", "600", "700"],
+});
+
+const sans = Figtree({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-sans",
+  weight: ["400", "500", "600", "700"],
+});
+
+export const metadata: Metadata = {
+  title: { default: "SETTLARK", template: "%s · SETTLARK" },
+  description: "Money without boundaries. Settlement for invoices, checkouts, and capped workflows on Aevum testnet.",
+};
+
+const themeBoot = `try{var s=localStorage.getItem("sl-theme");var dark=s?s==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(dark)document.documentElement.dataset.theme="dark";}catch(e){}`;
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const headerList = await headers();
+  const initialState = cookieToInitialState(wagmiConfig, headerList.get("cookie"));
+  return (
+    <html lang="en" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
+      </head>
+      <body>
+        <a className="skip-link" href="#content">
+          Skip to content
+        </a>
+        <Providers initialState={initialState}>
+          <TestnetBanner />
+          {children}
+        </Providers>
+      </body>
+    </html>
+  );
+}

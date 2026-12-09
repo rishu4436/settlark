@@ -1,0 +1,23 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc = "0.8.28"
+evm_version = "shanghai"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+fs_permissions = [{ access = "read", path = "./" }]
+
+[profile.default.fuzz]
+runs = 128
+
+[invariant]
+runs = 32
+depth = 16
+
+[rpc_endpoints]
+aevum = "https://rpc-test.qday.info"
+
+[fmt]
+line_length = 120
