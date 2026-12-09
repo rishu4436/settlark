@@ -79,15 +79,15 @@ describe("workflow and router", () => {
     nodes: [
       { id: "in", type: "input" as const, label: "Brief" },
       { id: "q", type: "quote" as const, label: "Quote data", serviceType: "market" },
-      { id: "e", type: "execute" as const, label: "Run", serviceType: "market" },
+      { id: "e", type: "execute" as const, label: "Run", serviceType: "market", outputSchema: "stats.v1", costCap: "1000000" },
       { id: "s", type: "settle" as const, label: "Settle" },
       { id: "d", type: "deliver" as const, label: "Deliver" },
     ],
     edges: [
       { from: "in", to: "q", when: "success" as const },
       { from: "q", to: "e", when: "success" as const },
-      { from: "e", to: "s", when: "success" as const },
-      { from: "s", to: "d", when: "success" as const },
+      { from: "e", to: "d", when: "success" as const },
+      { from: "d", to: "s", when: "success" as const },
     ],
   };
 
