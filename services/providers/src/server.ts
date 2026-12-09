@@ -12,6 +12,13 @@ function required(name: string): string {
   return value;
 }
 
+function priceOverride(name: string): bigint | null {
+  const raw = process.env[name]?.trim();
+  if (!raw) return null;
+  if (!/^\d+$/.test(raw) || BigInt(raw) <= 0n) throw new Error(`${name} must be a positive integer in base units`);
+  return BigInt(raw);
+}
+
 const live = process.env.PROVIDER_FX_MODE === "live";
 const specs = [
   { id: "fx-primary", port: 8781, type: "market-data", schema: "fx-rates.v1", price: 300_000n, run: marketHandler(live ? liveFx : fixtureFx, live ? "live: frankfurter.app" : "fixture: deterministic snapshot") },
@@ -29,7 +36,8 @@ for (const spec of specs) {
     secret: required(`PROVIDER_${upper}_SECRET`),
     serviceType: spec.type,
     outputSchema: spec.schema,
-    price: spec.price,
+    // Optional per-provider price override in tUSD8 base units (6 decimals), e.g. for small demo journeys.
+    price: priceOverride(`PROVIDER_${upper}_PRICE`) ?? spec.price,
     run: spec.run,
   });
   if (hostedPort) {
