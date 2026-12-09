@@ -2,6 +2,6 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Evidence files contain public addresses and tx hashes only"
 paths = ['''docs/evidence/.*\.json''']
