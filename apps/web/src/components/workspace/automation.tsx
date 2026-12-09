@@ -11,7 +11,7 @@ import { formatWhen, shortAddress } from "@/lib/money";
 import { useApiQuery, useAppConfig, useMe } from "@/lib/queries";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
 import { OrderFlow } from "./order-flow";
-import { Alert, Button, EmptyState, ErrorState, Field, LoadingBlock, Money, PhaseRail, QueryState, type WalletPhase } from "@/components/ui";
+import { Alert, Button, EmptyState, Field, LoadingBlock, Money, PhaseRail, QueryState, type WalletPhase } from "@/components/ui";
 
 export function AgentsSection() {
   const me = useMe();

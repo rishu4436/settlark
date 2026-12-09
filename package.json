@@ -2,7 +2,7 @@
   "name": "settlark",
   "private": true,
   "version": "0.1.0",
-  "description": "SETTLARK — money without boundaries. Stablecoin financial operating system for Aevum testnet.",
+  "description": "SETTLARK \u2014 money without boundaries. Stablecoin financial operating system for Aevum testnet.",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -11,13 +11,20 @@
   "scripts": {
     "dev": "pnpm --filter @settlark/web dev",
     "build": "pnpm -r --if-present build",
-    "test": "pnpm --filter @settlark/core test && pnpm --filter @settlark/agent test && pnpm --filter @settlark/db test",
+    "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "format": "prettier --check .",
-    "contracts": "forge test --root contracts --match-path test/*.t.sol",
+    "contracts": "forge test --root contracts --no-match-path 'test/fork/*'",
     "contracts:fork": "forge test --root contracts --match-path test/fork/*.t.sol",
-    "db:migrate": "pnpm --filter @settlark/db migrate"
+    "db:migrate": "pnpm --filter @settlark/db migrate",
+    "test:unit": "pnpm --filter @settlark/core --filter @settlark/agent --filter @settlark/sdk --filter @settlark/providers test",
+    "contracts:bootstrap": "bash tools/bootstrap-contracts.sh",
+    "contracts:build": "forge build --root contracts",
+    "abis": "node tools/gen-abis.mjs",
+    "abis:check": "node tools/gen-abis.mjs && git diff --exit-code packages/chain/src/abis.generated.ts",
+    "shanghai": "node tools/check-shanghai.mjs",
+    "verify": "pnpm typecheck && pnpm lint && pnpm contracts && pnpm shanghai && pnpm test"
   },
   "devDependencies": {
     "@eslint/js": "9.35.0",

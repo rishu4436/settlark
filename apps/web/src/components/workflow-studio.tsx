@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Alert, Button, EmptyState, ErrorState, Field, LoadingBlock, QueryState, SandboxBadge } from "@/components/ui";
 import { api, errorText } from "@/lib/http";
 import { useApiQuery, useMe } from "@/lib/queries";
-import { NODE_TYPES, type WorkflowEdge, type WorkflowGraph, type WorkflowNode, type WorkflowRow } from "@/lib/types";
+import { NODE_TYPES, type WorkflowGraph, type WorkflowNode, type WorkflowRow } from "@/lib/types";
 
 const TEMPLATE: WorkflowGraph = {
   nodes: [

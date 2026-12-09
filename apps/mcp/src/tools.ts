@@ -226,7 +226,7 @@ async function listGrants(args: Record<string, unknown>): Promise<unknown> {
 }
 
 async function createInvoice(args: Record<string, unknown>): Promise<unknown> {
-  const actor = await requireActor(args, "finance");
+  const actor = await requireActor(args, "commerce.write");
   if (!Array.isArray(args.lines) || args.lines.length === 0) throw new Error("lines are required");
   if (typeof args.recipient !== "string" || !isAddress(args.recipient)) throw new Error("recipient is invalid");
   const chainId = typeof args.chainId === "number" ? args.chainId : Number(process.env.CHAIN_ID ?? 44005);
@@ -261,7 +261,7 @@ async function createInvoice(args: Record<string, unknown>): Promise<unknown> {
 }
 
 async function createWorkflow(args: Record<string, unknown>): Promise<unknown> {
-  const actor = await requireActor(args, "admin");
+  const actor = await requireActor(args, "workflows.write");
   if (typeof args.name !== "string" || args.name.trim().length === 0 || args.name.length > 80) throw new Error("name is invalid");
   if (args.graph !== undefined) assertWorkflowGraph(args.graph as never);
   const db = getDb();
@@ -279,6 +279,7 @@ async function createWorkflow(args: Record<string, unknown>): Promise<unknown> {
       maxProviderCost: "0",
       feeBps: 0,
       minMarginBps: 0,
+      createdBy: actor.userId,
     });
   }
   return { workflow, priced: false, signed: false, note: "Draft record only. Price 0 means unpriced. No transaction was signed." };

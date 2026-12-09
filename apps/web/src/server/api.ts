@@ -10,7 +10,6 @@ import {
   type Expectation,
   decideAward,
   evaluateAttribution,
-  hasRole,
   levelFor,
   parsePayrollCsv,
   parseTokenAmount,
@@ -20,7 +19,6 @@ import {
   RULE_VERSION,
   type MissionKey,
   type OrderStatus,
-  type Role,
 } from "@settlark/core";
 import {
   ALLOWED_CHAIN_IDS,
@@ -51,12 +49,6 @@ function db() {
 
 function chainId() {
   return Number(process.env.CHAIN_ID ?? 44005);
-}
-
-function encryptionKey() {
-  const key = process.env.ENCRYPTION_KEY;
-  if (!key || key.length < 32) throw new HttpError("ENCRYPTION_KEY is not configured", 503, "config");
-  return key;
 }
 
 function sessionSecret() {
@@ -756,13 +748,6 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   return handleRest(request, path, method, route);
-}
-
-function decodePaid(log: { data: Hex; topics: [] | [Hex, ...Hex[]]; logIndex: number | null }) {
-  const decoded = decodeEventLog({ abi: checkoutAbi, data: log.data, topics: log.topics });
-  if (decoded.eventName !== "Paid") return null;
-  const args = decoded.args as { paymentId: Hex; payer: Address; merchant: Address; amount: bigint };
-  return { ...args, logIndex: log.logIndex ?? 0 };
 }
 
 async function attachReferral(userId: string) {
