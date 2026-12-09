@@ -631,3 +631,14 @@ export const receipts = pgTable("receipts", {
   outputHash: text("output_hash").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+/** Shared, persistent fixed-window rate limiter (works across serverless instances). */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);

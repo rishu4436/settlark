@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { decodeEventLog, getAddress, isAddress, keccak256, toBytes, verifyMessage, type Address, type Hex } from "viem";
 import {
   assertTransition,
@@ -38,6 +39,7 @@ import { handleRest } from "./rest";
 import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
 import { orgFor } from "./authz";
+import { rateLimit } from "./rateLimit";
 import { requireContract, termsHashOf } from "./onchain";
 
 const GENESIS = "00000000-0000-4000-8000-000000000001";
@@ -180,6 +182,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "POST" && route === "auth/challenge") {
+    await rateLimit(request, "auth.challenge");
     assertOrigin(request);
     const body = await readJson(request);
     const address = addressOf(textField(body, "address", 42));
@@ -188,7 +191,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     if (!allowed.has(requested) || !ALLOWED_CHAIN_IDS.includes(requested as 44005)) {
       throw new HttpError("Chain is not enabled", 400, "wrong_chain");
     }
-    const nonce = randomToken(16);
+    // EIP-4361 requires an alphanumeric nonce (>= 8 chars): 128 bits as hex.
+    const nonce = randomBytes(16).toString("hex");
     const issued = new Date();
     const expires = new Date(Date.now() + 10 * 60 * 1000);
     const domain = new URL(process.env.APP_ORIGIN ?? "http://localhost:3000").host;
@@ -212,6 +216,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "POST" && route === "auth/verify") {
+    await rateLimit(request, "auth.verify");
     assertOrigin(request);
     const body = await readJson(request);
     const message = textField(body, "message", 2000);
@@ -224,20 +229,35 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     }
     const valid = await verifyMessage({ address: challenge.address as Address, message, signature });
     if (!valid) throw new HttpError("Signature rejected", 401, "signature");
-    await db().update(schema.authChallenges).set({ consumedAt: new Date() }).where(eq(schema.authChallenges.id, challenge.id));
+    // Atomic single use: only the request that flips consumed_at from NULL proceeds (concurrent replays lose).
+    const consumed = await db()
+      .update(schema.authChallenges)
+      .set({ consumedAt: new Date() })
+      .where(and(eq(schema.authChallenges.id, challenge.id), isNull(schema.authChallenges.consumedAt)))
+      .returning({ id: schema.authChallenges.id });
+    if (consumed.length !== 1) throw new HttpError("Challenge expired or already used", 401, "challenge");
 
-    const [existingWallet] = await db()
-      .select()
-      .from(schema.wallets)
-      .where(and(eq(schema.wallets.address, challenge.address), eq(schema.wallets.chainId, challenge.chainId)))
-      .limit(1);
-    let userId = existingWallet?.userId;
-    if (!userId) {
-      const [created] = await db().insert(schema.users).values({ displayName: "New account" }).returning();
-      userId = created!.id;
-      await db().insert(schema.wallets).values({ userId, address: challenge.address, chainId: challenge.chainId, isPrimary: true });
-      const code = referralCodeFromBytes(toBytes(keccak256(toBytes(userId + challenge.address))));
-      await db().insert(schema.referralCodes).values({ userId, code });
+    // Account + wallet creation is one transaction; the wallet (address, chain) unique index arbitrates races.
+    const outcome = await db().transaction(async (tx) => {
+      const [existingWallet] = await tx
+        .select()
+        .from(schema.wallets)
+        .where(and(eq(schema.wallets.address, challenge.address), eq(schema.wallets.chainId, challenge.chainId)))
+        .limit(1);
+      if (existingWallet) return { userId: existingWallet.userId, created: false };
+      const [created] = await tx.insert(schema.users).values({ displayName: "New account" }).returning();
+      const linked = await tx
+        .insert(schema.wallets)
+        .values({ userId: created!.id, address: challenge.address, chainId: challenge.chainId, isPrimary: true })
+        .onConflictDoNothing()
+        .returning({ id: schema.wallets.id });
+      if (linked.length !== 1) throw new HttpError("Wallet was linked concurrently; sign in again", 409, "race");
+      const code = referralCodeFromBytes(toBytes(keccak256(toBytes(created!.id + challenge.address))));
+      await tx.insert(schema.referralCodes).values({ userId: created!.id, code });
+      return { userId: created!.id, created: true };
+    });
+    const userId = outcome.userId;
+    if (outcome.created) {
       await attachReferral(userId);
       await credit({ userId, mission: "secure_wallet", eventKey: `wallet:${challenge.address}`, seasonId: GENESIS });
     }
@@ -257,6 +277,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "POST" && route === "auth/email") {
+    await rateLimit(request, "auth.email");
     const session = await requireCsrf(request);
     const body = await readJson(request);
     const email = textField(body, "email", 200).toLowerCase();
@@ -391,6 +412,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "GET" && path[0] === "public" && path[1] === "invoices" && path[2]) {
+    await rateLimit(request, "public.read");
     const [invoice] = await db().select().from(schema.invoices).where(eq(schema.invoices.publicToken, path[2])).limit(1);
     if (!invoice) throw new HttpError("Invoice not found", 404, "not_found");
     const lines = await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, invoice.id));
@@ -415,6 +437,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "POST" && route === "payments/confirm") {
+    await rateLimit(request, "payments.confirm");
     // Canonical confirmation: receipt from the configured RPC only, canonical block, finality, configured contract,
     // decoded event, and every business field matched against the platform record. Rewards are NOT credited here:
     // the worker's single reward pipeline credits them from the same final log.

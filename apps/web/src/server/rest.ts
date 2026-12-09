@@ -11,6 +11,7 @@ import { encryptSecret, randomToken, sha256 } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { requireCsrf, requireUser } from "./session";
 import { orgFor, requirePlatform } from "./authz";
+import { rateLimit } from "./rateLimit";
 
 function database() {
   return getDb();
@@ -63,6 +64,7 @@ export async function handleRest(request: Request, path: string[], method: strin
   }
 
   if (method === "GET" && path[0] === "public" && path[1] === "checkouts" && path[2]) {
+    await rateLimit(request, "public.read");
     const [checkout] = await database().select().from(schema.checkouts).where(eq(schema.checkouts.publicToken, path[2])).limit(1);
     if (!checkout) throw new HttpError("Checkout not found", 404, "not_found");
     return json({
@@ -252,6 +254,7 @@ export async function handleRest(request: Request, path: string[], method: strin
   }
 
   if (method === "GET" && path[0] === "public" && path[1] === "store" && path[2]) {
+    await rateLimit(request, "public.read");
     const rows = await database().select().from(schema.products).where(and(eq(schema.products.slug, path[2]), eq(schema.products.active, true)));
     const ids = rows.map((row) => row.id);
     const linked = ids.length
@@ -272,6 +275,7 @@ export async function handleRest(request: Request, path: string[], method: strin
   }
 
   if (method === "GET" && path[0] === "public" && path[1] === "claims" && path[2]) {
+    await rateLimit(request, "public.read");
     const [claim] = await database().select().from(schema.claimLinks).where(eq(schema.claimLinks.id, path[2])).limit(1);
     if (!claim) throw new HttpError("Claim not found", 404, "not_found");
     return json({
@@ -587,6 +591,7 @@ export async function handleRest(request: Request, path: string[], method: strin
 
   if (method === "POST" && path[0] === "orders" && path[2] === "plan") {
     const session = await requireCsrf(request);
+    await rateLimit(request, "orders.plan", session.userId);
     const membership = await orgFor(request, session.userId, "orders.write");
     const body = await readJson(request);
     const [order] = await database().select().from(schema.orders).where(and(eq(schema.orders.id, path[1]!), eq(schema.orders.orgId, membership.orgId))).limit(1);

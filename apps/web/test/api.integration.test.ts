@@ -4,7 +4,18 @@
  * would. Skipped (visibly) without TEST_DATABASE_URL.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Server components read cookies through next/headers; outside a Next request we provide an in-memory jar.
+vi.mock("next/headers", () => {
+  const jar = new Map<string, string>();
+  return {
+    cookies: async () => ({
+      get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+      set: (name: string, value: string) => void jar.set(name, value),
+    }),
+  };
+});
 import { RESEARCH_REPORT_TEMPLATE } from "@settlark/core";
 import { createTestDatabase, testDatabaseAvailable } from "@settlark/db/testing";
 
@@ -210,5 +221,37 @@ describe.skipIf(!enabled)("web API (real handler + Postgres)", () => {
   it("rejects malformed and unknown payment confirmations without touching records", async () => {
     expect((await call(null, "POST", "payments/confirm", { kind: "invoice", id: "x", txHash: "0x12" })).status).toBe(400);
     expect((await call(null, "POST", "payments/confirm", { kind: "bogus", id: "x", txHash: `0x${"ab".repeat(32)}` })).status).toBe(400);
+  });
+  it("consumes a challenge exactly once under concurrent verification", async () => {
+    const { privateKeyToAccount, generatePrivateKey } = await import("viem/accounts");
+    const account = privateKeyToAccount(generatePrivateKey()); // ephemeral, in-memory test key
+    const challenge = await call(null, "POST", "auth/challenge", { address: account.address, chainId: 31337 });
+    expect(challenge.status).toBe(200);
+    const message = challenge.body.message as string;
+    const signature = await account.signMessage({ message });
+    const results = await Promise.all([1, 2, 3].map(() => call(null, "POST", "auth/verify", { message, signature })));
+    const winners = results.filter((r) => r.status === 200);
+    expect(winners.length).toBe(1);
+    expect(results.filter((r) => r.status === 401).length).toBe(2);
+    const replay = await call(null, "POST", "auth/verify", { message, signature });
+    expect(replay.status).toBe(401);
+    const wallets = await sql<{ n: number }[]>`select count(*)::int as n from wallets where lower(address) = lower(${account.address})`;
+    expect(wallets[0]!.n).toBe(1);
+  });
+
+  it("rate-limits sign-in challenges per client in shared Postgres storage", async () => {
+    const address = "0x3333333333333333333333333333333333333333";
+    const statuses: number[] = [];
+    for (let i = 0; i < 22; i++) {
+      const headers = new Headers({ origin: ORIGIN, "content-type": "application/json", "x-forwarded-for": "203.0.113.9" });
+      const request = new Request(`${ORIGIN}/api/v1/auth/challenge`, { method: "POST", headers, body: JSON.stringify({ address, chainId: 31337 }) });
+      try {
+        statuses.push((await handleApi(request, ["auth", "challenge"])).status);
+      } catch (error) {
+        statuses.push((error as { status: number }).status);
+      }
+    }
+    expect(statuses.slice(0, 20).every((s) => s === 200)).toBe(true);
+    expect(statuses.slice(20)).toEqual([429, 429]);
   });
 });
