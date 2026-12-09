@@ -140,11 +140,10 @@ function send(response: ServerResponse, status: number, body: unknown): void {
   response.end(encoded);
 }
 
-/** HTTP binding: GET /health, POST /quote, POST /execute. Binds to 127.0.0.1 by default. */
-export function serveProvider(provider: Provider, port = 0, host = "127.0.0.1"): Promise<{ server: Server; url: string }> {
-  const server = createServer((request, response) => {
+/** Request handler for one provider: GET /health, POST /quote, POST /execute (path relative to the mount point). */
+export function providerHandler(provider: Provider): (request: IncomingMessage, response: ServerResponse, path: string) => void {
+  return (request, response, path) => {
     void (async () => {
-      const path = new URL(request.url ?? "/", "http://localhost").pathname;
       if (request.method === "GET" && path === "/health") return send(response, 200, { ok: true, providerId: provider.config.providerId, note: NOTE });
       if (request.method === "POST" && path === "/quote") {
         const body = (await readJson(request)) as QuoteRequest;
@@ -162,7 +161,37 @@ export function serveProvider(provider: Provider, port = 0, host = "127.0.0.1"):
       const status = error instanceof ProviderError ? error.status : 500;
       if (!response.headersSent) send(response, status, { error: error instanceof Error ? error.message : "failed", note: NOTE });
     });
+  };
+}
+
+/**
+ * Serves several providers on one port, each under its own path prefix (e.g. /fx-primary/quote).
+ * Used for hosting where one public origin is available; GET /health reports all mounts.
+ */
+export function serveProviders(mounts: Record<string, Provider>, port = 0, host = "127.0.0.1", extra?: (path: string) => unknown): Promise<{ server: Server; url: string }> {
+  const handlers = Object.fromEntries(Object.entries(mounts).map(([prefix, provider]) => [prefix, providerHandler(provider)]));
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    if (request.method === "GET" && (path === "/" || path === "/health")) {
+      return send(response, 200, { ok: true, providers: Object.keys(mounts), note: NOTE, ...(extra ? { runtime: extra(path) } : {}) });
+    }
+    const [, prefix, ...rest] = path.split("/");
+    const handler = prefix ? handlers[prefix] : undefined;
+    if (!handler) return send(response, 404, { error: "not_found" });
+    handler(request, response, `/${rest.join("/")}`);
   });
+  return new Promise((resolve) => {
+    server.listen(port, host, () => {
+      const address = server.address() as AddressInfo;
+      resolve({ server, url: `http://${host}:${address.port}` });
+    });
+  });
+}
+
+/** HTTP binding: GET /health, POST /quote, POST /execute. Binds to 127.0.0.1 by default. */
+export function serveProvider(provider: Provider, port = 0, host = "127.0.0.1"): Promise<{ server: Server; url: string }> {
+  const handle = providerHandler(provider);
+  const server = createServer((request, response) => handle(request, response, new URL(request.url ?? "/", "http://localhost").pathname));
   return new Promise((resolve) => {
     server.listen(port, host, () => {
       const address = server.address() as AddressInfo;

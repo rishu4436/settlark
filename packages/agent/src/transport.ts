@@ -28,7 +28,7 @@ export function httpTransport(opts: { allowLoopback: boolean; timeoutMs?: number
     post: async (endpoint, path, body) => {
       let url: URL;
       try {
-        url = await assertPublicDestination(new URL(path, endpoint.endsWith("/") ? endpoint : `${endpoint}/`).toString(), resolve, opts.allowLoopback);
+        url = await assertPublicDestination(new URL(path.replace(/^\//, ""), endpoint.endsWith("/") ? endpoint : `${endpoint}/`).toString(), resolve, opts.allowLoopback);
       } catch (error) {
         throw new ProviderCallError(`provider endpoint refused: ${error instanceof Error ? error.message : "invalid"}`, false);
       }

@@ -1,4 +1,5 @@
-import { createProvider, serveProvider } from "./service.js";
+import { readFileSync } from "node:fs";
+import { createProvider, serveProvider, serveProviders, type Provider } from "./service.js";
 import { fixtureFx, liveFx, marketHandler, reportHandler, statsHandler } from "./handlers.js";
 
 /**
@@ -17,6 +18,8 @@ const specs = [
   { id: "stats", port: 8782, type: "statistics", schema: "stats.v1", price: 200_000n, run: statsHandler },
   { id: "report", port: 8783, type: "report", schema: "report.v1", price: 250_000n, run: reportHandler },
 ];
+const hostedPort = process.env.PORT?.trim();
+const mounts: Record<string, Provider> = {};
 for (const spec of specs) {
   const upper = spec.id.toUpperCase().replace(/-/g, "_");
   const provider = createProvider({
@@ -29,6 +32,28 @@ for (const spec of specs) {
     price: spec.price,
     run: spec.run,
   });
+  if (hostedPort) {
+    mounts[spec.id] = provider;
+    continue;
+  }
   const { url } = await serveProvider(provider, spec.port);
   console.log(JSON.stringify({ provider: spec.id, url }));
+}
+
+/**
+ * Hosted mode (PORT set, e.g. on Render): one public port, providers mounted at /fx-primary, /stats, /report.
+ * GET /health also reports the co-located worker's last cycle when WORKER_STATUS_FILE is set.
+ */
+if (hostedPort) {
+  const statusFile = process.env.WORKER_STATUS_FILE?.trim();
+  const workerStatus = () => {
+    if (!statusFile) return null;
+    try {
+      return { worker: JSON.parse(readFileSync(statusFile, "utf8")) as unknown };
+    } catch {
+      return { worker: "starting" };
+    }
+  };
+  const { url } = await serveProviders(mounts, Number(hostedPort), process.env.HOST?.trim() || "0.0.0.0", workerStatus);
+  console.log(JSON.stringify({ providers: Object.keys(mounts), url, mode: "hosted" }));
 }

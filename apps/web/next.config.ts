@@ -32,6 +32,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Monorepo: trace workspace files from the repo root and ship the SQL migrations with the API routes,
+  // because databaseReady() applies pending migrations on first request.
+  outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
+  outputFileTracingIncludes: { "/api/**": ["../../packages/db/migrations/**/*"] },
   transpilePackages: ["@settlark/core", "@settlark/chain", "@settlark/agent", "@settlark/db"],
   webpack: (config) => {
     config.resolve.alias["settlark-injected-connector"] = injectedConnector;

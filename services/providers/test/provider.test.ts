@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { outputHashOf, validateOutput, verifyReceipt } from "@settlark/core";
-import { createProvider, fixtureFx, marketHandler, reportHandler, serveProvider, statsHandler, type Fault } from "../src/index.js";
+import { createProvider, fixtureFx, marketHandler, reportHandler, serveProvider, serveProviders, statsHandler, type Fault } from "../src/index.js";
 
 const SECRET = "test-only-secret";
 const WF = `0x${"1".repeat(64)}` as const;
@@ -68,5 +68,16 @@ describe("demo providers", () => {
     const r = await reportHandler({ market: m, analytics: s });
     expect(validateOutput("report.v1", r).ok).toBe(true);
     expect(outputHashOf(r)).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+  it("mounts several providers under path prefixes on one port (hosted mode)", async () => {
+    const { server, url } = await serveProviders({ "fx-primary": market }, 0, "127.0.0.1", () => ({ worker: "starting" }));
+    servers.push(server);
+    const health = (await (await fetch(`${url}/health`)).json()) as any;
+    expect(health.providers).toEqual(["fx-primary"]);
+    expect(health.runtime).toEqual({ worker: "starting" });
+    expect((await fetch(`${url}/fx-primary/health`)).status).toBe(200);
+    expect((await fetch(`${url}/unknown/quote`, { method: "POST", body: "{}" })).status).toBe(404);
+    const quote = (await (await fetch(`${url}/fx-primary/quote`, { method: "POST", body: JSON.stringify({ requestId: "r9", nodeId: "market", workflowHash: WF }) })).json()) as any;
+    expect(quote.body.providerId).toBe("fx-primary");
   });
 });

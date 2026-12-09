@@ -8,6 +8,7 @@ import { completeJob, failJob, heartbeat, leaseJob, parkJob } from "./jobs.js";
 import { log, rpcHost, safeError } from "./log.js";
 import { dispatch } from "./dispatch.js";
 import { ensureSeasons } from "./seasons.js";
+import { writeFileSync } from "node:fs";
 
 const env = readEnv();
 if (!env.databaseUrl) {
@@ -56,6 +57,7 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
       clearInterval(timer);
     }
   }
+  writeStatus({ ok: !indexed.report.error, cycle: cycleNo, head: head?.toString() ?? null, applied, indexerError: indexed.report.error ?? null, leasedJob: job ? job.type : null });
   log("health", {
     cycle: cycleNo,
     chainId: env.chainId,
@@ -74,6 +76,17 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
   });
 }
 
+/** Optional status file read by the hosted runtime's /health endpoint. Contains no secrets. */
+function writeStatus(status: Record<string, unknown>): void {
+  const file = process.env.WORKER_STATUS_FILE?.trim();
+  if (!file) return;
+  try {
+    writeFileSync(file, JSON.stringify({ ...status, chainId: env.chainId, signerConfigured: env.signerKey.length > 0, payrollExecution: env.payrollExecution, subscriptionExecution: env.subscriptionExecution, at: new Date().toISOString() }));
+  } catch {
+    // status reporting is best-effort
+  }
+}
+
 async function main(): Promise<void> {
   const sql = getSql(env.databaseUrl);
   await ensureSeasons(sql);
@@ -83,6 +96,7 @@ async function main(): Promise<void> {
     try {
       await cycle(sql, cycleNo);
     } catch (error) {
+      writeStatus({ ok: false, cycle: cycleNo, database: "error" });
       log("health", { cycle: cycleNo, database: "error", error: safeError(error), signerConfigured: env.signerKey.length > 0 });
     }
     if (stopped) break;
