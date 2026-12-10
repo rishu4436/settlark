@@ -463,3 +463,188 @@ body {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+/* ------------------------------------------------------------------ Pay later (coming soon) */
+.pl-page {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--brand-obsidian);
+  color: var(--brand-platinum);
+  isolation: isolate;
+}
+.pl-glow {
+  position: absolute;
+  inset: -30% -20% auto;
+  height: 70vh;
+  z-index: -1;
+  background:
+    radial-gradient(closest-side, rgba(84, 232, 174, 0.22), transparent 70%) 50% 30% / 80% 100% no-repeat,
+    radial-gradient(closest-side, rgba(19, 40, 32, 0.9), transparent 75%) 50% 60% / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.pl-header {
+  position: relative;
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 1.25rem 1rem;
+}
+.pl-header a,
+.pl-header span {
+  color: var(--brand-platinum);
+}
+.pl-main {
+  position: relative;
+  margin: 0 auto;
+  max-width: 64rem;
+  padding: 1.5rem 1rem 4rem;
+}
+.pl-hero {
+  display: grid;
+  justify-items: center;
+  gap: 1.1rem;
+  text-align: center;
+}
+.pl-mark {
+  display: grid;
+  place-items: center;
+  padding: 1.1rem;
+  border-radius: 2rem;
+  background: linear-gradient(160deg, var(--brand-forest), var(--brand-obsidian));
+  border: 1px solid rgba(84, 232, 174, 0.22);
+  box-shadow: 0 0 0 8px rgba(84, 232, 174, 0.04), 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+.pl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--emerald);
+  background: color-mix(in srgb, var(--emerald) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--emerald) 35%, transparent);
+}
+.pl-badge-lg {
+  padding: 0.3rem 0.85rem;
+  font-size: 0.78rem;
+  color: var(--brand-mint);
+  background: rgba(84, 232, 174, 0.1);
+  border-color: rgba(84, 232, 174, 0.4);
+}
+.pl-title {
+  font-family: var(--font-brand), var(--font-sans), system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(2.4rem, 9vw, 4.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.pl-title span {
+  color: var(--brand-mint);
+}
+.pl-sub {
+  max-width: 38rem;
+  font-size: clamp(1.05rem, 3.6vw, 1.35rem);
+  line-height: 1.5;
+  color: rgba(242, 255, 249, 0.82);
+  text-wrap: balance;
+}
+.pl-benefits {
+  display: grid;
+  gap: 0.9rem;
+  margin: 3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .pl-benefits {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.pl-benefit {
+  padding: 1.25rem;
+  border-radius: 1.25rem;
+  background: rgba(19, 40, 32, 0.72);
+  border: 1px solid rgba(84, 232, 174, 0.16);
+}
+.pl-benefit-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.8rem;
+  color: var(--brand-obsidian);
+  background: var(--brand-mint);
+}
+.pl-benefit h2 {
+  margin-top: 0.9rem;
+  font-family: var(--font-brand), var(--font-sans), system-ui, sans-serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.pl-benefit p {
+  margin-top: 0.4rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: rgba(242, 255, 249, 0.72);
+}
+.pl-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 2.5rem;
+}
+.pl-back {
+  min-width: 12rem;
+  color: var(--brand-obsidian);
+  background: var(--brand-mint);
+}
+.pl-back:hover {
+  background: var(--brand-mint-pale);
+}
+.pl-fine {
+  margin: 2rem auto 0;
+  max-width: 36rem;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: rgba(242, 255, 249, 0.55);
+}
+.pl-teaser {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1rem 1.25rem;
+  padding: 1.25rem;
+  border-radius: 1.5rem;
+  background: linear-gradient(135deg, var(--brand-obsidian), var(--brand-forest));
+  color: var(--brand-platinum);
+  border: 1px solid rgba(84, 232, 174, 0.25);
+  text-decoration: none;
+}
+.pl-teaser:hover {
+  border-color: rgba(84, 232, 174, 0.55);
+}
+.pl-teaser-cta {
+  grid-column: 2;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--brand-mint);
+}
+@media (min-width: 640px) {
+  .pl-teaser {
+    grid-template-columns: auto 1fr auto;
+    padding: 1.5rem 1.75rem;
+  }
+  .pl-teaser-cta {
+    grid-column: auto;
+  }
+}
+.pl-teaser-sub {
+  font-size: 0.875rem;
+  color: rgba(242, 255, 249, 0.75);
+}

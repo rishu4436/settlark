@@ -14,6 +14,7 @@ import { Identicon, StatusChip, WhoTag } from "./identity";
 import { InvoiceSlip } from "./invoice-slip";
 import { Receipt } from "./receipt";
 import { WalletPicker } from "./wallet-picker";
+import { PayLaterOption } from "./pay-later";
 import { useOnchainInvoice } from "./publish";
 import { Alert, ErrorState } from "./ui";
 import { addAevumChain, asAddress, asBytes32 } from "@/lib/address";
@@ -447,6 +448,7 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
           {busy ? <><Loader size={20} label={step === "confirming" ? "Verifying payment" : "Waiting for wallet"} state="sending" showLabel={false} />{step === "confirming" ? "Verifying…" : step === "stuck" ? "Pending…" : "Working…"}</> : `Pay ${formatTokenAmount(amount)} tUSD8`}
         </button>
       )}
+      <PayLaterOption invoiceToken={token} />
       {step === "confirming" || step === "stuck" || (step === "failed" && txHash) ? <button type="button" className="btn btn-ghost btn-small justify-self-center" onClick={() => void checkAgain()}>Check again</button> : null}
       {isConnected && address ? <p className="text-center text-xs text-muted">Paying from <span className="inline-flex items-center gap-1 align-middle"><Identicon address={address} size={16} />{address.slice(0, 6)}…{address.slice(-4)}</span></p> : null}
     </div>

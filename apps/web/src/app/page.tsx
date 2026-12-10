@@ -4,6 +4,8 @@ import { ReferralCapture } from "@/components/referral-capture";
 import { SiteFrame } from "@/components/site-frame";
 import { Identicon } from "@/components/identity";
 import { MarkLoop } from "@/components/mark-loop";
+import { SettlarkMark } from "@/components/settlark-mark";
+import { ComingSoonBadge } from "@/components/pay-later";
 
 export const metadata: Metadata = { title: "Bill anyone by @name. Get paid to your wallet." };
 
@@ -83,6 +85,20 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             <p className="mt-2 text-sm text-muted">{body}</p>
           </article>
         ))}
+      </section>
+
+      <section className="mx-auto mt-16 max-w-page px-4" aria-labelledby="pl-teaser-h">
+        <Link href="/pay-later" className="pl-teaser" data-testid="pay-later-teaser">
+          <SettlarkMark size={64} state="receiving" />
+          <span className="grid gap-1.5">
+            <span className="flex flex-wrap items-center gap-2">
+              <span id="pl-teaser-h" className="font-brand text-xl font-bold">Pay now. Settle later.</span>
+              <ComingSoonBadge className="pl-badge-lg" />
+            </span>
+            <span className="pl-teaser-sub">Pay up to $500 later, without spending or selling your stocks or crypto.</span>
+          </span>
+          <span className="pl-teaser-cta">Learn more →</span>
+        </Link>
       </section>
 
       <section className="mx-auto mt-16 grid max-w-page gap-4 px-4 lg:grid-cols-2">
