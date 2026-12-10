@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, FileText, HandCoins, House, Link2, LogOut, Plus, Settings, Users, Wrench } from "lucide-react";
+import { Activity, FileText, HandCoins, House, Link2, LogOut, Plus, Settings, ShieldCheck, Users, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import { useDisconnect } from "wagmi";
 import { Wordmark } from "./logo";
@@ -19,6 +19,7 @@ export const APP_NAV = [
   { href: "/app/invoices", label: "Invoices", icon: FileText },
   { href: "/app/activity", label: "Activity", icon: Activity },
   { href: "/app/links", label: "Pay links", icon: Link2 },
+  { href: "/app/agent-pay", label: "Agent Pay", icon: ShieldCheck },
   { href: "/app/people", label: "People", icon: Users },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -118,7 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <nav aria-label="App (mobile)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-raised px-1 pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="App (mobile)" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line bg-raised px-1 pb-[env(safe-area-inset-bottom)] lg:hidden">
         {APP_NAV.filter((item) => item.href !== "/app/settings").map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined} className={`flex min-h-[3.6rem] flex-col items-center justify-center gap-0.5 text-[0.7rem] no-underline ${isActive(pathname, href) ? "text-emerald" : "text-muted"}`}>
             <Icon aria-hidden className="h-5 w-5" />
