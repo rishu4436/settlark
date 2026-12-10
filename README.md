@@ -1,33 +1,64 @@
 # SETTLARK
 
-Money without boundaries. A stablecoin financial operating system for the QDay Aevum testnet.
+Bill anyone by @name. Get paid to your wallet. A stablecoin settlement platform for the QDay Aevum testnet (chain 44005, tUSD8).
 
-SETTLARK lets a merchant invoice or sell a multi-service digital product, fund it with test tUSD8, and settle approved providers only when a contract-enforced margin rule holds. Points, referrals and partner reporting are application records. They are not a token and they are not cash.
+The flagship flow is programmable commerce: a merchant publishes an immutable workflow (market data -> statistics ->
+report), SETTLARK collects **signed provider quotes**, plans the cheapest in-budget route with a pre-authorized
+fallback, the customer funds an on-chain escrow with exact terms and per-recipient caps, the worker executes the DAG,
+verifies signed receipts and output schemas, and settles providers, the platform fee and the merchant net in one
+atomic transaction — or the customer is refunded. Points and referrals are application records, not a token.
 
-## What is verified
+## Status (10 December 2026)
 
-- Chain id `44005` (`0xabe5`), tUSD8 `0x456569838f1d43009A91ebA4263147Afd7233483`, 6 decimals, read from `https://rpc-test.qday.info` on 7 December 2026.
-- Foundry unit tests for checkout, escrow, claims, batch payouts and subscriptions.
-- A local fork test that pays and settles against the real tUSD8 bytecode. That is fork evidence, not an Aevum deployment.
-- `@settlark/core` and `@settlark/agent` unit tests.
+- **Local / fork verified.** See `docs/EVIDENCE.md`, `docs/BUILD_STATUS.md`, `docs/REMEDIATION.md`.
+- **Live (testnet): https://settlark.vercel.app** — web app on Vercel, Postgres on Neon, worker + three demo providers on
+  Render (free tiers; see `docs/DEPLOYMENT.md` for limits). Health: `/api/health`, readiness: `/api/health?ready=1`.
+- **Contracts deployed on Aevum testnet** (block 5297671). Two real 0.2 tUSD8 journeys settled: one scripted locally and
+  one through the hosted stack (hosted app -> hosted providers -> hosted worker); tx links in `docs/EVIDENCE.md`.
+- **Audit fixes (10 Dec):** on-chain cancel, payer-bound invoices, draft/publishing/issued lifecycle, payment recovery,
+  receipt attribution, one-time username claims, invoice privacy and fee estimates; verified live on testnet. See
+  `docs/AUDIT-FIXES-2026-12-10.md` (status per finding, release checklist).
+- Not claimed: ERC-4337, paymasters, x402, ERC-8004, independent providers, production compliance, quantum resistance.
 
-## What is not done
+## Wallet-first app (10 December 2026)
 
-- No Aevum deployment. There is no authorized testnet signer in this environment.
-- Docker Desktop was not running, so Postgres was not started here.
-- Native ERC-4337 bundler, paymaster, x402 facilitator and ERC-8004 registry addresses were not published in the sources checked. Those integrations are unavailable, not simulated.
-- The public app is not deployed. Submission and DNS changes are left to the owner.
+The wallet is the account: sign in with one signature (SIWE), with no email and no password. Each wallet can claim a
+unique `@username`, and invoices go to an `@username` or a `0x` address.
 
-## Local commands
+| Claim | Label |
+|---|---|
+| Usernames: 3–20 chars `[a-z0-9_]`, unique, reserved words blocked. Claim by EIP-191 signature or session. One free change right after claiming, then once per 7 days; a released name is held 30 days. Resolver `@name ↔ 0x` | Built, Tested, Verified (live) |
+| Desk `/app`: Home, Invoices (Sent/Received + chips), Activity (drawer), Pay links, People, Settings, plus quick actions | Built, Verified (live smoke) |
+| Create on one screen with a live slip preview. Only recipient, items and due date are required; notes, discount/tax and sender details are optional. Tokens come from defaults, with a per-invoice toggle | Built, Verified (live) |
+| Send = the creator's wallet publishes the terms to the Checkout contract (`create`) | Built, Verified (testnet tx) |
+| Payer card shows the full cost upfront (amount + SETTLARK fee 0 + network fee estimate). One Pay button, no network picker, no email code. Receipt links to explorer-test.qday.info | Built, Verified (testnet tx) |
+| Paid status via `/payments/confirm` (5 blocks); the worker indexer also marks paid from `Paid` logs | Verified (confirm path), Built (indexer, unchanged) |
+| Real browser extension (MetaMask etc.) signing | Pending (journey used an injected test wallet bridged to Node) |
+| Other tokens or chains | Not offered (Checkout settles tUSD8 on Aevum only) |
 
-```powershell
-pnpm install
-forge test --root contracts --match-path "test/*.t.sol" --use $env:USERPROFILE\.svm\0.8.28\solc.exe
-pnpm --filter @settlark/core test
-pnpm --filter @settlark/agent test
+Routes: `/`, `/sign-in`, `/app`, `/app/invoices`, `/app/invoices/new` (`?mode=link` for pay links), `/app/invoices/[id]`,
+`/app/activity`, `/app/links`, `/app/people`, `/app/settings`, `/invoice/[token]` (payer card + receipt), and the
+legacy tools at `/studio/*`. The evidence and tx hashes are in `docs/EVIDENCE.md`.
+
+## Quick start (local)
+
+```bash
+pnpm install --frozen-lockfile
+pnpm contracts:bootstrap && pnpm contracts:build
+pnpm typecheck && pnpm lint && pnpm contracts && pnpm shanghai
+TEST_DATABASE_URL=postgresql://user@127.0.0.1:5432/postgres pnpm test   # needs Postgres + anvil on PATH
+pnpm --filter @settlark/web build
 ```
 
-Copy `.env.example` to `apps/web/.env.local`. Start Postgres, then `pnpm dev`. Contract addresses stay empty until you deploy with a dedicated test wallet.
+Copy `.env.example` to `apps/web/.env.local`, start Postgres, then `pnpm dev`. Contract addresses stay empty until an
+authorized testnet deploy; the app then fails closed (HTTP 503) for chain actions instead of pretending.
+
+## Layout
+
+`contracts/` Solidity 0.8.28 (Shanghai) · `packages/core` money, roles, DAG, quotes/receipts, settlement, canonical
+event verifier · `packages/agent` planner + quote collection · `packages/chain` config, ABIs, IDs · `packages/db`
+schema + migrations · `apps/web` Next.js app + REST API · `apps/worker` indexer, executor, rewards · `apps/mcp` ·
+`packages/sdk` · `services/providers` demo providers.
 
 ## License
 

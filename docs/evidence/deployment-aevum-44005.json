@@ -1,0 +1,32 @@
+{
+  "network": "Aevum testnet",
+  "chainId": 44005,
+  "deployBlock": 5297671,
+  "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "deployer": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+  "guardian": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+  "workerAgent": "0x8Fb6987FDbE3FF3554E5B71E025Ae10cd0926F27",
+  "feeRecipient": "0x28F5782af5571a0cD085A323E25755a1BdBa5514",
+  "contracts": {
+    "SettlarkCheckout": {
+      "address": "0x5dB54463FE248eb218F0909591974f065f45b656",
+      "deployTx": "0xd0fb91670e8ccc7f1a5436375b7fd5b5e82bfc33d5c0346417ed900a61cdd7bb"
+    },
+    "SettlarkWorkflowEscrow": {
+      "address": "0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2",
+      "deployTx": "0xe5edbcc3020cd57d11892333958c2a8c14a42085eb4eead4900850f1ec6c34f6"
+    },
+    "SettlarkClaimEscrow": {
+      "address": "0x6C69ACca1dd83abc569042781f428309900dB0ac",
+      "deployTx": "0x49519b8ffbb606fa2449efe1cb49817fcadb6c0f922537bce64e35ef1668b98e"
+    },
+    "SettlarkBatchPayout": {
+      "address": "0x2A44c169DB427E652B5C348A1a17245AF492e77A",
+      "deployTx": "0xcea5edd7240cda2d0f62d87290af7ffd6fc1c0b11529c27b321ace30551c7cc4"
+    },
+    "SettlarkSubscription": {
+      "address": "0x8e79Dfc21249228B414DEc6d4f557638AA046819",
+      "deployTx": "0xa066babf0ac95e945c776e0c02d9099fc307cfd5696d2c59c310f22d502c1c91"
+    }
+  }
+}

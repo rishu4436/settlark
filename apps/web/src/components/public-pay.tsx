@@ -18,6 +18,7 @@ type InvoicePayload = {
     chainId: number;
     memo: string;
     paymentId: string | null;
+    termsHash: string | null;
     dueAt: string | null;
     txHash: string | null;
   };
@@ -35,6 +36,8 @@ type CheckoutPayload = {
     status: string;
     expiresAt: string;
     paymentId: string | null;
+    paymentRef: string | null;
+    termsHash: string | null;
   };
   contract: string | null;
 };
@@ -105,6 +108,8 @@ function InvoiceBody({ data }: { data: InvoicePayload }) {
           kind="invoice"
           id={invoice.id}
           paymentId={invoice.paymentId}
+          merchant={invoice.recipient}
+          termsHash={invoice.termsHash ?? null}
           amount={invoice.amount}
           apiToken={data.token}
           checkoutAddress={data.checkout}
@@ -134,6 +139,8 @@ export function CheckoutPublic({ token }: { token: string }) {
             kind="checkout"
             id={query.data.checkout.id}
             paymentId={query.data.checkout.paymentId}
+            merchant={query.data.checkout.recipient}
+            termsHash={query.data.checkout.termsHash ?? null}
             amount={query.data.checkout.amount}
             checkoutAddress={query.data.contract}
           />

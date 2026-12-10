@@ -10,7 +10,8 @@ import { api, errorText } from "@/lib/http";
 import { formatWhen, shortAddress } from "@/lib/money";
 import { useApiQuery, useAppConfig, useMe } from "@/lib/queries";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
-import { Alert, Button, EmptyState, ErrorState, Field, LoadingBlock, Money, PhaseRail, QueryState, type WalletPhase } from "@/components/ui";
+import { OrderFlow } from "./order-flow";
+import { Alert, Button, EmptyState, Field, LoadingBlock, Money, PhaseRail, QueryState, type WalletPhase } from "@/components/ui";
 
 export function AgentsSection() {
   const me = useMe();
@@ -125,8 +126,7 @@ export function RouterSection() {
   const me = useMe();
   const query = useApiQuery<{ providers: Provider[] }>(["providers"], "/api/v1/providers", Boolean(me.data?.user));
   const [form, setForm] = useState({ name: "", serviceType: "", payoutAddress: "", endpoint: "", outputSchema: "", price: "" });
-  const [orderId, setOrderId] = useState("");
-  const [plan, setPlan] = useState<Record<string, unknown> | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (me.isLoading) return <LoadingBlock />;
   if (!me.data?.user) return <EmptyState title="Sign in required" body="Providers are workspace records." action={<Link href="/sign-in" className="btn btn-primary">Sign in</Link>} />;
@@ -138,7 +138,11 @@ export function RouterSection() {
         void api("/api/v1/providers", {
           method: "POST",
           body: JSON.stringify({ ...form, endpoint: form.endpoint || undefined }),
-        }).then(() => void query.refetch()).catch((reason) => setError(errorText(reason)));
+        }).then((body) => {
+          const created = body as { attestationSecret?: string; providerIdForQuotes?: string };
+          setSecret(created.attestationSecret ? `Provider id ${created.providerIdForQuotes}. Attestation secret (shown once): ${created.attestationSecret}` : null);
+          void query.refetch();
+        }).catch((reason) => setError(errorText(reason)));
       }}>
         <h2 className="font-display text-3xl">Provider</h2>
         <p className="text-sm text-muted">Merchant-approved recipient. This is not an ERC-8004 trust claim. Price is a tUSD8 decimal you set, not live volume.</p>
@@ -148,6 +152,7 @@ export function RouterSection() {
           </Field>
         ))}
         {error ? <Alert>{error}</Alert> : null}
+        {secret ? <p className="break-all text-sm">{secret}. Configure it on the provider; SETTLARK stores it encrypted.</p> : null}
         <Button type="submit">Register provider</Button>
       </form>
       <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} isEmpty={Boolean(query.data) && query.data?.providers.length === 0} empty={<EmptyState title="No providers" body="Planning stays blocked until one approved provider exists." />}>
@@ -159,19 +164,7 @@ export function RouterSection() {
           ))}
         </ul>
       </QueryState>
-      <section className="card grid gap-3 p-4">
-        <h2 className="font-display text-2xl">Plan an order</h2>
-        <Field label="Order id">
-          <input className="input" value={orderId} onChange={(event) => setOrderId(event.target.value)} />
-        </Field>
-        <Button variant="ghost" disabled={!orderId} onClick={() => void api<Record<string, unknown>>(`/api/v1/orders/${orderId}/plan`, { method: "POST" }).then(setPlan).catch((reason) => setError(errorText(reason)))}>Plan</Button>
-        {plan ? (
-          <div className="text-sm">
-            <p>{String(plan.blockedReason ?? plan.capsHashNote ?? "")}</p>
-            <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify({ providers: plan.providers, sampleCapsHash: plan.sampleCapsHash }, null, 2)}</pre>
-          </div>
-        ) : null}
-      </section>
+      <OrderFlow />
     </div>
   );
 }

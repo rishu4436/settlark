@@ -4,16 +4,34 @@ import { Check, Copy } from "lucide-react";
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
+import { Loader, SettlarkMark, type MarkState } from "./settlark-mark";
+export { Loader };
 
 export function Button({
   variant = "primary",
   small = false,
   className = "",
   type = "button",
+  loading = false,
+  loadingState = "loading",
+  loadingLabel = "Working",
+  children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "ghost" | "danger"; small?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "primary" | "ghost" | "danger";
+  small?: boolean;
+  /** Show the animated brand mark inside the button (and mark it busy). */
+  loading?: boolean;
+  loadingState?: "loading" | "sending" | "receiving";
+  loadingLabel?: string;
+}) {
   const tone = variant === "primary" ? "btn-primary" : variant === "danger" ? "btn-danger" : "btn-ghost";
-  return <button type={type} className={`btn ${tone} ${small ? "btn-small" : ""} ${className}`} {...props} />;
+  return (
+    <button type={type} aria-busy={loading || undefined} className={`btn ${tone} ${small ? "btn-small" : ""} ${className}`} {...props}>
+      {loading ? <Loader size={small ? 16 : 20} state={loadingState} label={loadingLabel} /> : null}
+      {children}
+    </button>
+  );
 }
 
 export function Field({
@@ -43,14 +61,7 @@ export function Alert({ children }: { children: ReactNode }) {
 }
 
 export function LoadingBlock({ label = "Loading" }: { label?: string }) {
-  return (
-    <div role="status" aria-live="polite" className="grid gap-3">
-      <span className="sr-only">{label}</span>
-      <div className="skeleton h-4 w-40" />
-      <div className="skeleton h-14" />
-      <div className="skeleton h-14" />
-    </div>
-  );
+  return <Loader variant="page" label={label} />;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
@@ -110,9 +121,17 @@ const PHASES = [
 
 export type WalletPhase = (typeof PHASES)[number][0] | "idle";
 
+function phaseMark(phase: WalletPhase): MarkState {
+  if (phase === "confirmed") return "success";
+  if (phase === "awaiting_signature" || phase === "submitted" || phase === "confirming") return "sending";
+  return "idle";
+}
+
 export function PhaseRail({ phase, detail }: { phase: WalletPhase; detail?: string }) {
   return (
-    <div aria-live="polite">
+    <div aria-live="polite" className="flex items-start gap-3" data-testid="phase-rail">
+      <SettlarkMark size={36} state={phaseMark(phase)} className="mt-0.5" />
+      <div className="min-w-0 flex-1">
       <ol className="flex flex-wrap gap-2">
         {PHASES.map(([id, label]) => {
           const active = phase === id;
@@ -136,6 +155,7 @@ export function PhaseRail({ phase, detail }: { phase: WalletPhase; detail?: stri
         })}
       </ol>
       {detail ? <p className="mt-3 text-sm text-muted">{detail}</p> : null}
+      </div>
     </div>
   );
 }

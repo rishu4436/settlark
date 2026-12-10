@@ -1,0 +1,7 @@
+# Public on-chain addresses in evidence JSON trigger the generic-api-key rule ("token": "0x..." is the public tUSD8 contract).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Evidence files contain public addresses and tx hashes only"
+paths = ['''docs/evidence/.*\.json''']

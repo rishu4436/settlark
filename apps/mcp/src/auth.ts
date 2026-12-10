@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { hasRole, ROLES, type Role } from "@settlark/core";
+import { can, isRole, type Capability, type Role } from "@settlark/core";
 import { getDb, schema } from "@settlark/db";
 
 export type McpActor = { userId: string; orgId: string; role: Role };
@@ -28,7 +28,8 @@ export function actorFromEnv(args: Record<string, unknown>): { token: string; us
   return { token, userId, orgId };
 }
 
-export async function requireActor(args: Record<string, unknown>, required: Role): Promise<McpActor> {
+/** Capability check in the single org mapped to the MCP token. Unknown roles fail closed. */
+export async function requireActor(args: Record<string, unknown>, required: Capability): Promise<McpActor> {
   const mapped = actorFromEnv(args);
   const db = getDb();
   const [user] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, mapped.userId)).limit(1);
@@ -39,12 +40,12 @@ export async function requireActor(args: Record<string, unknown>, required: Role
     .where(and(eq(schema.memberships.userId, mapped.userId), eq(schema.memberships.orgId, mapped.orgId)))
     .limit(1);
   if (!membership) throw new Error("Token user is not a member of SETTLARK_MCP_ORG_ID");
-  if (!(ROLES as readonly string[]).includes(membership.role) || !hasRole(membership.role as Role, required)) {
-    throw new Error(`This draft requires the ${required} role`);
+  if (!isRole(membership.role) || !can(membership.role, required)) {
+    throw new Error(`Your role cannot ${required}`);
   }
   return { userId: mapped.userId, orgId: mapped.orgId, role: membership.role as Role };
 }
 
 export async function requireReader(args: Record<string, unknown>): Promise<McpActor> {
-  return requireActor(args, "viewer");
+  return requireActor(args, "org.read");
 }

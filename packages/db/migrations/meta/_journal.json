@@ -8,6 +8,41 @@
       "when": 1796662768341,
       "tag": "0000_watery_vampiro",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796830990365,
+      "tag": "0001_remediation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796831517101,
+      "tag": "0002_onchain_refs",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796832183170,
+      "tag": "0003_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796865947705,
+      "tag": "0004_wallet_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796871454586,
+      "tag": "0005_lifecycle_privacy_nonces",
+      "breakpoints": true
     }
   ]
 }

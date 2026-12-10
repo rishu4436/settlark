@@ -1,106 +1,100 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ReferralCapture } from "@/components/referral-capture";
-import { SettlementBars } from "@/components/settlement-bars";
 import { SiteFrame } from "@/components/site-frame";
+import { Identicon } from "@/components/identity";
+import { MarkLoop } from "@/components/mark-loop";
 
-export const metadata: Metadata = { title: "Money without boundaries" };
+export const metadata: Metadata = { title: "Bill anyone by @name. Get paid to your wallet." };
 
 const STEPS = [
-  ["01", "Terms", "An invoice or checkout stores an amount, a recipient, and a payment id. Nothing is marked paid at this step."],
-  ["02", "Your signature", "The payer approves tUSD8 and calls the checkout contract. SETTLARK never holds a signing key."],
-  ["03", "Direct settlement", "Checkout sends tokens to the merchant. The contract does not keep a balance for that payment."],
-  ["04", "Verified", "Confirmed means the API matched the Paid log after five blocks. A wallet popup is not confirmation."],
+  ["Sign in with your wallet", "No email or password. One signature opens your desk."],
+  ["Claim your @name", "Lowercase, 3–20 characters, yours alone. People bill and pay you by it."],
+  ["Send the bill", "Type @name or paste 0x. The slip updates as you type, then lands in their Received tab."],
+  ["They pay in two taps", "One card, the full cost upfront, one network. The receipt links to the explorer."],
 ];
 
-const CASES = [
-  ["Freelancers", "Issue a draft, share the public invoice, and get paid to the recipient wallet you named.", "/use-cases"],
-  ["Merchants", "Open a checkout link or list a fixed-price product. The buyer pays the address you set.", "/use-cases"],
-  ["Agent builders", "Draw a capped workflow, sandbox it, then place a real order only when you mean to.", "/use-cases"],
+const POINTS = [
+  ["Full cost upfront", "The payer sees the invoice total and the network fee before signing. SETTLARK adds no invoice fee."],
+  ["One network, no picker", "Everything settles in tUSD8 on Aevum testnet through the Checkout contract. Nothing to choose, nothing to bridge."],
+  ["Your signature is the confirmation", "No email codes. Funds go straight from payer to payee; SETTLARK never holds them."],
 ];
+
+const EXAMPLE = "0x5b38da6a701c568545dcfcb03fcb875f56beddc4";
+const EXAMPLE_TO = "0xab8483f64d9c6d1ecf9b849ae677dd3315835cb2";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ ref?: string }> }) {
   const { ref } = await searchParams;
   return (
     <SiteFrame>
       {ref ? <ReferralCapture code={ref} /> : null}
-      <section className="mx-auto grid max-w-page items-end gap-10 px-4 py-16 lg:grid-cols-[1.2fr_0.8fr]">
+      <section className="mx-auto grid max-w-page items-center gap-12 px-4 py-14 lg:grid-cols-[1.15fr_0.85fr] lg:py-20">
         <div>
-          <p className="text-sm text-teal">Settlement operating system</p>
-          <h1 className="font-display mt-3 text-5xl leading-[1.05] sm:text-7xl">Money without boundaries.</h1>
-          <p className="mt-6 max-w-xl text-lg text-muted">
-            SETTLARK settles invoices, storefront checkouts, payroll drafts, and capped agent workflows on Aevum. You sign every transfer. Testnet units are not cash.
-          </p>
+          <div className="mb-5"><MarkLoop /></div>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald">Wallet-first invoicing · Aevum testnet</p>
+          <h1 className="mt-4 font-display text-5xl leading-[1.02] sm:text-7xl">
+            Bill anyone by <span className="italic text-emerald">@name</span>.
+            <br /> Get paid to your wallet.
+          </h1>
+          <p className="mt-6 max-w-xl text-lg text-muted">SETTLARK turns a wallet into an account: claim a username, send invoices to @names or addresses, and get paid in tUSD8 with a verifiable on-chain receipt.</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/sign-in" className="btn btn-primary">
-              Get started
-            </Link>
-            <Link href="/how-it-works" className="btn btn-ghost">
-              How settlement works
-            </Link>
+            <Link href="/sign-in" className="btn btn-primary">Connect wallet</Link>
+            <Link href="/how-it-works" className="btn btn-ghost">How settlement works</Link>
           </div>
         </div>
-        <SettlementBars />
+        <figure className="slip mx-auto w-full max-w-sm rotate-[1.2deg] overflow-hidden" aria-label="Example invoice">
+          <div className="flex items-center justify-between border-b border-dashed border-line px-5 py-3 text-xs text-muted">
+            <span className="font-semibold uppercase tracking-[0.2em]">Invoice</span>
+            <span className="chip chip-sent">Sent</span>
+          </div>
+          <div className="grid justify-items-center gap-2 px-5 py-6 text-center">
+            <Identicon address={EXAMPLE} size={48} />
+            <p className="text-sm text-muted"><strong className="text-ink">@mira_designs</strong> is requesting</p>
+            <p className="num text-5xl">240 <span className="text-xl">tUSD8</span></p>
+            <p className="text-sm italic text-muted">“Brand kit, round two. Thank you!”</p>
+            <p className="flex items-center gap-1.5 text-xs text-muted">Billed to <Identicon address={EXAMPLE_TO} size={16} /> @oak_and_co</p>
+          </div>
+          <div className="mx-5 mb-5 rounded-xl bg-raised p-3 text-xs">
+            <div className="flex justify-between"><span className="text-muted">SETTLARK fee</span><span>0</span></div>
+            <div className="flex justify-between"><span className="text-muted">Network fee</span><span>shown before you sign</span></div>
+          </div>
+          <div className="slip-tear" aria-hidden />
+          <figcaption className="sr-only">Illustration only. Example names, not real users.</figcaption>
+        </figure>
       </section>
-      <section className="mx-auto max-w-page px-4">
-        <h2 className="font-display text-3xl">How a settlement works</h2>
+
+      <section className="mx-auto max-w-page px-4" aria-labelledby="how-h">
+        <h2 id="how-h" className="font-display text-3xl">From wallet to paid, in four moves</h2>
         <ol className="mt-6 grid gap-4 md:grid-cols-4">
-          {STEPS.map(([index, title, body]) => (
-            <li key={index} className="card p-4">
-              <p className="num text-sm text-teal">{index}</p>
-              <h3 className="mt-2 font-display text-2xl">{title}</h3>
+          {STEPS.map(([title, body], index) => (
+            <li key={title} className="card p-5">
+              <p className="num text-sm text-emerald">0{index + 1}</p>
+              <h3 className="mt-2 font-display text-xl">{title}</h3>
               <p className="mt-2 text-sm text-muted">{body}</p>
             </li>
           ))}
         </ol>
       </section>
-      <section className="mx-auto mt-16 max-w-page px-4">
-        <h2 className="font-display text-3xl">Use cases</h2>
-        <div className="mt-6 grid gap-4 md:grid-cols-3">
-          {CASES.map(([title, body, href]) => (
-            <article key={title} className="card p-5">
-              <h3 className="font-display text-2xl">{title}</h3>
-              <p className="mt-2 text-sm text-muted">{body}</p>
-              <Link href={href} className="mt-4 inline-block text-sm text-teal">
-                Read the case
-              </Link>
-            </article>
-          ))}
-        </div>
+
+      <section className="mx-auto mt-16 grid max-w-page gap-4 px-4 md:grid-cols-3" aria-label="Why SETTLARK">
+        {POINTS.map(([title, body]) => (
+          <article key={title} className="border-l-2 border-emerald pl-4">
+            <h3 className="font-display text-2xl">{title}</h3>
+            <p className="mt-2 text-sm text-muted">{body}</p>
+          </article>
+        ))}
       </section>
+
       <section className="mx-auto mt-16 grid max-w-page gap-4 px-4 lg:grid-cols-2">
         <article className="card p-5">
           <h2 className="font-display text-3xl">Trust, with limits</h2>
-          <p className="mt-3 text-sm text-muted">
-            Checkout does not custody merchant funds. Claims are recipient-bound, not bearer links. An application pause does not revoke an agent on-chain. SLP points are not a token, prize, or yield.
-          </p>
-          <Link href="/security" className="mt-4 inline-block text-sm text-teal">
-            Security and limits
-          </Link>
+          <p className="mt-3 text-sm text-muted">Checkout does not custody funds. Payments are marked paid only after SETTLARK matches the Paid event five blocks deep. Testnet tokens have no cash value.</p>
+          <Link href="/security" className="mt-4 inline-block text-sm text-teal">Security and limits</Link>
         </article>
         <article className="card p-5">
-          <p className="text-xs uppercase tracking-[0.14em] text-muted">Pricing hypotheses, not a live offer</p>
-          <h2 className="font-display mt-2 text-3xl">Free, Pro, Business</h2>
-          <p className="mt-3 text-sm text-muted">Free + 1% fee. Pro $29 + 0.5%. Business $99 + 0.25%. Nothing on this testnet is billed.</p>
-          <Link href="/pricing" className="mt-4 inline-block text-sm text-teal">
-            See the hypotheses
-          </Link>
-        </article>
-      </section>
-      <section className="mx-auto mt-16 grid max-w-page gap-4 px-4 lg:grid-cols-2">
-        <article className="card p-5">
-          <h2 className="font-display text-3xl">Developer quickstart</h2>
-          <p className="mt-3 text-sm text-muted">Sign in with SIWE, create an organization, then mint an API key that is shown once. Mutating calls send the sl_csrf cookie as x-settlark-csrf.</p>
-          <Link href="/developers" className="mt-4 inline-block text-sm text-teal">
-            Open the quickstart
-          </Link>
-        </article>
-        <article className="card p-5">
-          <h2 className="font-display text-3xl">Rewards, not a coin</h2>
-          <p className="mt-3 text-sm text-muted">SLP are non-transferable application points. There is no token, prize, or yield claim. Opt in with an alias if you want a public leaderboard row.</p>
-          <Link href="/rewards-program" className="mt-4 inline-block text-sm text-teal">
-            Read the point rules
-          </Link>
+          <h2 className="font-display text-3xl">Advanced tools</h2>
+          <p className="mt-3 text-sm text-muted">Checkouts, storefronts, payroll drafts and capped agent workflows still live in the studio for power users and developers.</p>
+          <Link href="/developers" className="mt-4 inline-block text-sm text-teal">Developer quickstart</Link>
         </article>
       </section>
     </SiteFrame>

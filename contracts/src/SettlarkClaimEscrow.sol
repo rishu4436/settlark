@@ -9,6 +9,8 @@ import {ChainGuard} from "./libraries/ChainGuard.sol";
 /// @title SettlarkClaimEscrow
 /// @notice Recipient-bound claim links. The secret preimage is not enough: msg.sender must be the committed recipient.
 ///         Unrestricted bearer claims are intentionally unsupported.
+/// @dev claimId = claimIdOf(funder, claimRef) is funder-scoped (no squatting). The secret commitment is
+///      secretHashOf(claimId, recipient, secret), so a leaked hash from one claim cannot be replayed on another.
 contract SettlarkClaimEscrow is ReentrancyGuard {
     using SafeERC20 for ISettlarkToken;
 
@@ -22,12 +24,22 @@ contract SettlarkClaimEscrow is ReentrancyGuard {
         bool refunded;
     }
 
+    bytes32 public constant CLAIM_DOMAIN = keccak256("SETTLARK_CLAIM_V2");
+    bytes32 public constant SECRET_DOMAIN = keccak256("SETTLARK_CLAIM_SECRET_V2");
+    uint256 public constant MAX_CLAIM_LIFETIME = 90 days;
+
     ISettlarkToken public immutable token;
     uint256 public totalLiabilities;
     mapping(bytes32 claimId => Claim) public claims;
 
     event ClaimCreated(
-        bytes32 indexed claimId, address indexed funder, address indexed recipient, uint256 amount, uint64 expiry
+        bytes32 indexed claimId,
+        address indexed funder,
+        address indexed recipient,
+        uint256 amount,
+        uint64 expiry,
+        bytes32 claimRef,
+        bytes32 secretHash
     );
     event Claimed(bytes32 indexed claimId, address indexed recipient, uint256 amount);
     event ClaimRefunded(bytes32 indexed claimId, address indexed funder, uint256 amount);
@@ -49,14 +61,26 @@ contract SettlarkClaimEscrow is ReentrancyGuard {
         if (token.decimals() != 6) revert FeeOnTransfer();
     }
 
-    function create(bytes32 claimId, address recipient, uint256 amount, uint64 expiry, bytes32 secretHash)
+    function claimIdOf(address funder, bytes32 claimRef) public view returns (bytes32) {
+        return keccak256(abi.encode(CLAIM_DOMAIN, block.chainid, address(this), funder, claimRef));
+    }
+
+    function secretHashOf(bytes32 claimId, address recipient, bytes32 secret) public pure returns (bytes32) {
+        return keccak256(abi.encode(SECRET_DOMAIN, claimId, recipient, secret));
+    }
+
+    function create(bytes32 claimRef, address recipient, uint256 amount, uint64 expiry, bytes32 secretHash)
         external
         nonReentrant
+        returns (bytes32 claimId)
     {
+        claimId = claimIdOf(msg.sender, claimRef);
         if (claims[claimId].funder != address(0)) revert Exists();
         if (recipient == address(0)) revert ZeroAddress();
-        if (amount == 0 || secretHash == bytes32(0)) revert ZeroAmount();
+        if (recipient == msg.sender) revert NotRecipient();
+        if (amount == 0 || secretHash == bytes32(0) || claimRef == bytes32(0)) revert ZeroAmount();
         if (expiry <= block.timestamp) revert Expired();
+        if (expiry > block.timestamp + MAX_CLAIM_LIFETIME) revert Expired();
         claims[claimId] = Claim({
             funder: msg.sender,
             recipient: recipient,
@@ -70,7 +94,7 @@ contract SettlarkClaimEscrow is ReentrancyGuard {
         uint256 beforeBal = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), amount);
         if (token.balanceOf(address(this)) - beforeBal != amount) revert FeeOnTransfer();
-        emit ClaimCreated(claimId, msg.sender, recipient, amount, expiry);
+        emit ClaimCreated(claimId, msg.sender, recipient, amount, expiry, claimRef, secretHash);
     }
 
     function claim(bytes32 claimId, bytes32 secret) external nonReentrant {
@@ -79,7 +103,7 @@ contract SettlarkClaimEscrow is ReentrancyGuard {
         if (c.claimed || c.refunded) revert Closed();
         if (block.timestamp > c.expiry) revert Expired();
         if (msg.sender != c.recipient) revert NotRecipient();
-        if (keccak256(abi.encodePacked(secret)) != c.secretHash) revert BadSecret();
+        if (secretHashOf(claimId, msg.sender, secret) != c.secretHash) revert BadSecret();
         c.claimed = true;
         totalLiabilities -= c.amount;
         token.safeTransfer(c.recipient, c.amount);

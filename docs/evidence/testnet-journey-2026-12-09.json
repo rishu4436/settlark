@@ -1,0 +1,69 @@
+{
+  "network": "Aevum testnet",
+  "chainId": 44005,
+  "escrow": "0xfB2B2CE68cCC242e3F8ddc848C40063566FfBeE2",
+  "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "orderId": "0xfbfda606e90f4c6b1cec81bbde893ad9633f50284908d871042cb25e1ddd414a",
+  "orderRef": "0x312f2d91cb8c9e66bb19d8fc7e48682fcd958ca6fa5c9ed6a67dd79df891fbcd",
+  "amountsBaseUnits": {
+    "gross": "200000",
+    "maxProviderCost": "120000",
+    "providers": {
+      "fx-primary": "30000",
+      "stats": "20000",
+      "report": "25000"
+    },
+    "fee": "2000",
+    "merchantNet": "123000"
+  },
+  "addresses": {
+    "payer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+    "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+    "feeRecipient": "0x28F5782af5571a0cD085A323E25755a1BdBa5514",
+    "fx-primary": "0xfA5517ee5C2871c757c4fDbBBEc83f0708C394FD",
+    "stats": "0x2b14fcAe7d362281d1C3f23d8F215D9B51BB113E",
+    "report": "0xE0175147DD8fBb7eBe6C63a0F144CC14D9FDB814"
+  },
+  "balanceDeltaBaseUnits": {
+    "payer": "-200000",
+    "merchant": "123000",
+    "feeRecipient": "2000",
+    "fx-primary": "30000",
+    "stats": "20000",
+    "report": "25000"
+  },
+  "escrowStatusAfter": 3,
+  "escrowStatusNames": "0 None,1 Funded,2 Running,3 Settled,4 Refunded,5 Partial",
+  "totalLiabilitiesBefore": "0",
+  "totalLiabilitiesAfter": "0",
+  "outputHashMatchesDeliverable": true,
+  "outputHash": "0x9939c9fef0eb2194ca42c0572b45dd8e781e1cee93655274a68622d553b19c10",
+  "receiptHash": "0x0be55660866bd80d526a7ed7e70c2b749a8f534a04a839dfc648fbdc6ef1aa3b",
+  "steps": [
+    "analytics:verified",
+    "market:verified",
+    "report:verified"
+  ],
+  "orderStatus": "SETTLED",
+  "transactions": [
+    {
+      "step": "payer approve exact gross",
+      "hash": "0x07eee326365a53e6bfaed4b29187063cbc6294bd9a9bb4b13acb2c6877d0c57f",
+      "block": "5297838",
+      "explorer": "https://explorer-test.qday.info/tx/0x07eee326365a53e6bfaed4b29187063cbc6294bd9a9bb4b13acb2c6877d0c57f"
+    },
+    {
+      "step": "payer fund escrow",
+      "hash": "0xb0b70aa38ba4304bc5964a53a56676bd5bb5a66fdc294b7cbd0bfb710a660846",
+      "block": "5297845",
+      "explorer": "https://explorer-test.qday.info/tx/0xb0b70aa38ba4304bc5964a53a56676bd5bb5a66fdc294b7cbd0bfb710a660846"
+    },
+    {
+      "step": "worker settle",
+      "hash": "0xbc84020b74d61dc3306c2894138bf386df6a6025dc894cf133affd014e9c4f9f",
+      "block": "5297864",
+      "explorer": "https://explorer-test.qday.info/tx/0xbc84020b74d61dc3306c2894138bf386df6a6025dc894cf133affd014e9c4f9f"
+    }
+  ],
+  "note": "Providers are SETTLARK-operated local processes (not independent). Scratch Postgres was used for plan state."
+}

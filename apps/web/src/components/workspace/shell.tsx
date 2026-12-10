@@ -39,7 +39,7 @@ const PAGES: Record<string, () => ReactElement> = {
 };
 
 function Item({ id, label, current, onPick }: { id: string; label: string; current: string; onPick?: () => void }) {
-  const href = id === "overview" ? "/app" : `/app/${id}`;
+  const href = id === "overview" ? "/studio" : `/studio/${id}`;
   const active = current === id;
   return (
     <Link href={href} aria-current={active ? "page" : undefined} className={`rounded-xl px-3 py-2 text-sm no-underline ${active ? "bg-ink text-[var(--bg)]" : "text-ink"}`} onClick={onPick}>
@@ -54,7 +54,7 @@ export function Workspace({ section }: { section: string }) {
   return (
     <div className="min-h-[calc(100vh-2.5rem)] lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <aside className="hidden border-r border-line px-3 py-4 lg:block">
-        <Wordmark href="/app" />
+        <Wordmark href="/studio" />
         <nav aria-label="Workspace" className="mt-6 grid gap-5">
           {GROUPS.map((group) => (
             <div key={group.label}>
@@ -76,7 +76,7 @@ export function Workspace({ section }: { section: string }) {
       <div className="pb-24 lg:pb-8">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div className="lg:hidden">
-            <Wordmark href="/app" />
+            <Wordmark href="/studio" />
           </div>
           <h1 className="font-display text-2xl">{sectionLabel(section)}</h1>
           <ThemeToggle />

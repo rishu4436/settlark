@@ -212,7 +212,7 @@ export function WalletSection() {
           <input className="input" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
         </Field>
         {error ? <Alert>{error}</Alert> : null}
-        <Button disabled={!isConnected || wrongChain || !tokenAddress || phase === "awaiting_signature" || phase === "submitted"} onClick={() => void transfer()}>Transfer</Button>
+        <Button disabled={!isConnected || wrongChain || !tokenAddress || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "awaiting_signature" || phase === "submitted"} loadingState="sending" onClick={() => void transfer()}>Transfer</Button>
       </section>
       <section className="card p-4">
         <h2 className="font-display text-2xl">API transactions</h2>
@@ -268,7 +268,7 @@ export function PayrollSection() {
   const config = useAppConfig();
   const [csv, setCsv] = useState("recipient,amount");
   const [preview, setPreview] = useState<{ rows: { recipient: string; amount: string }[]; total: string; execution: string } | null>(null);
-  const [batch, setBatch] = useState<{ id: string; batchKey?: string; status?: string } | null>(null);
+  const [batch, setBatch] = useState<{ id: string; batchKey?: string; rowsHash?: string; total?: string; expiry?: string; rows?: { recipient: string; amount: string }[] } | null>(null);
   const [approved, setApproved] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -297,16 +297,17 @@ export function PayrollSection() {
         <textarea className="textarea" value={csv} onChange={(event) => setCsv(event.target.value)} spellCheck={false} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => void run("/api/v1/payroll/preview", { csv }).then((body) => body && setPreview(body as typeof preview))}>Preview</Button>
+        <Button loading={busy} disabled={busy} onClick={() => void run("/api/v1/payroll/preview", { csv }).then((body) => body && setPreview(body as typeof preview))}>Preview</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void run("/api/v1/payroll", { csv }).then((body) => {
           if (!body) return;
-          const created = body.batch as { id: string };
-          setBatch(created);
+          const created = body.batch as { id: string; batchKey?: string; rowsHash?: string; total?: string };
+          setBatch({ ...created, rows: body.rows as { recipient: string; amount: string }[] });
           setNote(String(body.execution ?? ""));
         })}>Create draft</Button>
-        <Button variant="ghost" disabled={busy || !batch} onClick={() => void run(`/api/v1/payroll/${batch?.id}/approve`).then((body) => {
+        <Button variant="ghost" disabled={busy || !batch} onClick={() => void run(`/api/v1/payroll/${batch?.id}/approve`, { rowsHash: batch?.rowsHash }).then((body) => {
           if (!body) return;
           setApproved(true);
+          setBatch((current) => (current ? { ...current, expiry: String(body.expiry ?? ""), total: String(body.total ?? current.total ?? "") } : current));
           setNote(String(body.reason ?? "Approved"));
         })}>Approve</Button>
       </div>
@@ -330,15 +331,22 @@ export function PayrollSection() {
         <h3 className="font-display text-2xl">On-chain batch</h3>
         {!contract ? <p className="mt-2 text-sm text-danger">Contract not deployed</p> : <p className="mt-2 text-sm text-muted">Approve the draft, then sign the batch from your wallet. The contract pulls the exact total. Approval in the app does not move tokens.</p>}
         {batch?.batchKey ? <p className="mt-2 break-all text-xs text-muted">Batch id {batch.batchKey}</p> : null}
-        <Button className="mt-3" disabled={!contract || !approved || !batch?.batchKey || !preview || busy} onClick={() => {
-          if (!contract || !batch?.batchKey || !preview || !knownChainId(config.data?.chainId)) return;
+        <Button className="mt-3" disabled={!contract || !approved || !batch?.batchKey || !batch.rows || !batch.rowsHash || !batch.expiry || busy} onClick={() => {
+          if (!contract || !batch?.batchKey || !batch.rows || !batch.rowsHash || !batch.total || !batch.expiry || !knownChainId(config.data?.chainId)) return;
           const chainId = knownChainId(config.data?.chainId)!;
           setBusy(true);
           void writeContract(wagmiConfig, {
             address: contract,
             abi: batchAbi,
             functionName: "execute",
-            args: [batch.batchKey as `0x${string}`, preview.rows.map((row) => ({ recipient: row.recipient as `0x${string}`, amount: BigInt(row.amount) }))],
+            // Exactly the approved rows, bound by rowsHash, total and approval expiry.
+            args: [
+              batch.batchKey as `0x${string}`,
+              batch.rows.map((row) => ({ recipient: row.recipient as `0x${string}`, amount: BigInt(row.amount) })),
+              batch.rowsHash as `0x${string}`,
+              BigInt(batch.total),
+              BigInt(Math.floor(new Date(batch.expiry).getTime() / 1000)),
+            ],
             chainId,
           }).then((hash) => setNote(`Submitted ${hash}`)).catch((reason) => setError(errorText(reason))).finally(() => setBusy(false));
         }}>Execute batch</Button>

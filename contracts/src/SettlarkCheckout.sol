@@ -8,12 +8,17 @@ import {ChainGuard} from "./libraries/ChainGuard.sol";
 
 /// @title SettlarkCheckout
 /// @notice Direct invoice and checkout payments. The contract does not custody merchant funds.
-///         The stored amount is the only amount that can settle a payment id.
-/// @dev Gasless mode binds the EIP-3009 nonce to the payment id. This is SETTLARK checkout, not a third-party processor.
+/// @dev Payment ids are merchant-scoped: paymentId = paymentIdOf(merchant, paymentRef), domain separated with chain id
+///      and this contract. A third party therefore cannot squat or pre-register a merchant's id. Terms are immutable
+///      after creation and the payer passes the amount and terms hash they reviewed, so the payment cannot be
+///      substituted for different merchant, amount or terms. Direct wallet `pay` is the supported baseline; the
+///      EIP-3009 relayed path is optional and only enabled in the UI once a relayer is configured and verified.
 contract SettlarkCheckout is ReentrancyGuard {
     using SafeERC20 for ISettlarkToken;
 
     uint256 public constant MAX_AUTH_WINDOW = 1 hours;
+    bytes32 public constant PAYMENT_DOMAIN = keccak256("SETTLARK_CHECKOUT_PAYMENT_V2");
+    bytes32 public constant AUTH_DOMAIN = keccak256("SETTLARK_CHECKOUT_AUTH_V2");
 
     struct Invoice {
         address merchant;
@@ -33,6 +38,7 @@ contract SettlarkCheckout is ReentrancyGuard {
     event InvoiceCreated(
         bytes32 indexed paymentId,
         address indexed merchant,
+        bytes32 indexed paymentRef,
         address expectedPayer,
         uint256 amount,
         uint64 expiry,
@@ -54,6 +60,7 @@ contract SettlarkCheckout is ReentrancyGuard {
     error NotMerchant();
     error BadWindow();
     error FeeOnTransfer();
+    error TermsMismatch();
 
     constructor(address token_) {
         ChainGuard.assertAllowed();
@@ -61,13 +68,22 @@ contract SettlarkCheckout is ReentrancyGuard {
         if (token.decimals() != 6) revert FeeOnTransfer();
     }
 
-    function create(bytes32 paymentId, address expectedPayer, uint256 amount, uint64 expiry, bytes32 termsHash)
+    function paymentIdOf(address merchant, bytes32 paymentRef) public view returns (bytes32) {
+        return keccak256(abi.encode(PAYMENT_DOMAIN, block.chainid, address(this), merchant, paymentRef));
+    }
+
+    /// @notice Register immutable invoice terms. The caller is the merchant and payee.
+    function create(bytes32 paymentRef, address expectedPayer, uint256 amount, uint64 expiry, bytes32 termsHash)
         external
+        returns (bytes32 paymentId)
     {
+        paymentId = paymentIdOf(msg.sender, paymentRef);
         if (invoices[paymentId].merchant != address(0)) revert PaymentExists();
+        if (paymentRef == bytes32(0)) revert BadTerms();
         if (amount == 0) revert ZeroAmount();
         if (termsHash == bytes32(0)) revert BadTerms();
         if (expiry <= block.timestamp) revert Expired();
+        if (expectedPayer == msg.sender) revert UnexpectedPayer();
         invoices[paymentId] = Invoice({
             merchant: msg.sender,
             expectedPayer: expectedPayer,
@@ -78,7 +94,7 @@ contract SettlarkCheckout is ReentrancyGuard {
             paid: false,
             cancelled: false
         });
-        emit InvoiceCreated(paymentId, msg.sender, expectedPayer, amount, expiry, termsHash);
+        emit InvoiceCreated(paymentId, msg.sender, paymentRef, expectedPayer, amount, expiry, termsHash);
     }
 
     function cancel(bytes32 paymentId) external {
@@ -91,16 +107,19 @@ contract SettlarkCheckout is ReentrancyGuard {
         emit Cancelled(paymentId, msg.sender);
     }
 
-    function pay(bytes32 paymentId) external nonReentrant {
+    /// @notice Pay from the connected wallet. The payer states the merchant, amount and terms they reviewed.
+    function pay(bytes32 paymentId, address merchant, uint256 amount, bytes32 termsHash) external nonReentrant {
         Invoice storage inv = invoices[paymentId];
         _beforePay(inv, msg.sender);
+        if (inv.merchant != merchant || inv.amount != amount || inv.termsHash != termsHash) revert TermsMismatch();
         inv.paid = true;
         inv.payer = msg.sender;
         _transferExact(msg.sender, inv.merchant, inv.amount);
         emit Paid(paymentId, msg.sender, inv.merchant, inv.amount, inv.termsHash);
     }
 
-    /// @dev The EIP-3009 nonce must equal authorizationNonce(paymentId). The signed value must equal the stored amount.
+    /// @dev The EIP-3009 nonce must equal authorizationNonce(paymentId), which binds merchant, amount, terms and
+    ///      expiry. The signed value must equal the stored amount; `to` is this contract.
     function payWithAuthorization(
         bytes32 paymentId,
         address from,
@@ -123,6 +142,22 @@ contract SettlarkCheckout is ReentrancyGuard {
         emit Paid(paymentId, from, merchant, amount, termsHash);
     }
 
+    function authorizationNonce(bytes32 paymentId) public view returns (bytes32) {
+        Invoice storage inv = invoices[paymentId];
+        return keccak256(
+            abi.encode(
+                AUTH_DOMAIN,
+                block.chainid,
+                address(this),
+                paymentId,
+                inv.merchant,
+                inv.amount,
+                inv.termsHash,
+                inv.expiry
+            )
+        );
+    }
+
     function _receive(
         address from,
         uint256 amount,
@@ -136,10 +171,6 @@ contract SettlarkCheckout is ReentrancyGuard {
         uint256 beforeBal = token.balanceOf(address(this));
         token.receiveWithAuthorization(from, address(this), amount, validAfter, validBefore, nonce, v, r, s);
         if (token.balanceOf(address(this)) - beforeBal != amount) revert FeeOnTransfer();
-    }
-
-    function authorizationNonce(bytes32 paymentId) public pure returns (bytes32) {
-        return keccak256(abi.encode(keccak256("SETTLARK_CHECKOUT_AUTH_V1"), paymentId));
     }
 
     function _beforePay(Invoice storage inv, address payer) private view {

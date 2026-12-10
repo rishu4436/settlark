@@ -1,6 +1,6 @@
 "use client";
 
-import { checkoutAbi } from "@settlark/chain";
+import { checkoutAbi, paymentIdOf } from "@settlark/chain";
 import { useState } from "react";
 import { useAccount, useChainId } from "wagmi";
 import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
@@ -13,18 +13,23 @@ import { Alert, Button, Field, PhaseRail, TxLink, type WalletPhase } from "./ui"
 
 export function RegisterPayment({
   paymentId,
+  paymentRef,
   termsHash,
   amount,
   recipient,
   checkoutAddress,
   defaultExpiry,
+  onRegistered,
 }: {
   paymentId: string;
+  paymentRef: string | null;
   termsHash: string;
   amount: string;
   recipient: string;
   checkoutAddress: string | null;
   defaultExpiry?: string | null;
+  /** Called after a successful create receipt (e.g. to have SETTLARK read the terms back and mark it issued). */
+  onRegistered?: (txHash: string) => void;
 }) {
   const config = useAppConfig();
   const { address, isConnected } = useAccount();
@@ -42,8 +47,16 @@ export function RegisterPayment({
 
   async function register() {
     const id = asBytes32(paymentId);
+    const ref = asBytes32(paymentRef);
     const terms = asBytes32(termsHash);
-    if (!checkout || !id || !terms || !/^\d+$/.test(amount) || !expiry) return;
+    if (!checkout || !id || !ref || !terms || !address || !/^\d+$/.test(amount) || !expiry) return;
+    // The contract derives the payment id from (chain, checkout, msg.sender, paymentRef). Refuse to sign if the
+    // connected wallet would register a different id than the one SETTLARK issued.
+    if (target && paymentIdOf(target, checkout, address, ref).toLowerCase() !== id.toLowerCase()) {
+      setError("This wallet would register a different payment id. Connect the recipient wallet.");
+      setPhase("failed");
+      return;
+    }
     const expirySeconds = BigInt(Math.floor(new Date(expiry).getTime() / 1000));
     if (expirySeconds <= BigInt(Math.floor(Date.now() / 1000))) {
       setError("Expiry must be in the future");
@@ -58,7 +71,7 @@ export function RegisterPayment({
         address: checkout,
         abi: checkoutAbi,
         functionName: "create",
-        args: [id, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
+        args: [ref, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
         chainId: knownChainId(target),
       });
       setHash(tx);
@@ -72,6 +85,7 @@ export function RegisterPayment({
       }
       setPhase("idle");
       setDetail("The checkout contract accepted the registration. This is not a payment confirmation.");
+      onRegistered?.(tx);
     } catch (reason) {
       setPhase("failed");
       const message = errorText(reason);
@@ -97,7 +111,7 @@ export function RegisterPayment({
       {wrongChain ? <ChainPanel targetChainId={target} /> : null}
       {!isConnected ? <p className="text-sm">Disconnected. Connect the recipient wallet before registering.</p> : null}
       {error ? <Alert>{error}</Alert> : null}
-      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} onClick={() => void register()}>
+      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "submitted" || phase === "awaiting_signature"} onClick={() => void register()}>
         Register payment
       </Button>
     </section>

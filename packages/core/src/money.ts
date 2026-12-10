@@ -10,6 +10,38 @@ export class MoneyError extends Error {
   }
 }
 
+/** Largest amount accepted anywhere in the app (well below uint256; 10^15 tUSD8). */
+export const MAX_AMOUNT = 10n ** 21n;
+
+export type AmountMode = "decimal" | "base";
+
+/**
+ * Single boundary for user-supplied amounts. Rejects negative, zero (unless allowZero), malformed, exponent,
+ * over-precision and out-of-range input. Decimal mode is the user-friendly default; base mode is explicit.
+ */
+export function parseAmount(value: unknown, opts: { mode?: AmountMode; allowZero?: boolean; max?: bigint } = {}): bigint {
+  if (typeof value !== "string" && typeof value !== "number") throw new MoneyError("Amount is required");
+  if (typeof value === "number" && (!Number.isFinite(value) || !Number.isSafeInteger(value) || opts.mode !== "base")) {
+    throw new MoneyError("Send amounts as decimal strings");
+  }
+  const text = String(value).trim();
+  if (text.length === 0 || text.length > 40) throw new MoneyError("Amount is malformed");
+  const amount = opts.mode === "base" ? parseBaseUnits(text) : parseTokenAmount(text);
+  if (amount === 0n && !opts.allowZero) throw new MoneyError("Amount must be greater than zero");
+  if (amount > (opts.max ?? MAX_AMOUNT)) throw new MoneyError("Amount is out of range");
+  return amount;
+}
+
+/** Basis points 0..10000 as an integer. */
+export function parseBps(value: unknown, label = "bps"): bigint {
+  if (typeof value !== "number" && typeof value !== "string") throw new MoneyError(`${label} is required`);
+  const text = String(value).trim();
+  if (!/^\d{1,5}$/.test(text)) throw new MoneyError(`${label} must be an integer`);
+  const n = BigInt(text);
+  if (n > BPS) throw new MoneyError(`${label} must be at most 10000`);
+  return n;
+}
+
 export function parseBaseUnits(value: string): bigint {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) {

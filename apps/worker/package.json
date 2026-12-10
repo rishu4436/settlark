@@ -5,17 +5,22 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@settlark/chain": "workspace:*",
     "@settlark/core": "workspace:*",
     "postgres": "3.4.7",
-    "viem": "2.58.10"
+    "viem": "2.58.10",
+    "@settlark/agent": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.18.6",
     "tsx": "4.20.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "3.2.4",
+    "@settlark/db": "workspace:*",
+    "@settlark/providers": "workspace:*"
   }
 }

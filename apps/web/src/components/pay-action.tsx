@@ -4,7 +4,8 @@ import { checkoutAbi, erc20Abi, explorerTx } from "@settlark/chain";
 import { useEffect, useState } from "react";
 import { useAccount, useChainId, useReadContract } from "wagmi";
 import { WalletPicker } from "@/components/wallet-picker";
-import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { readContract, simulateContract, writeContract } from "wagmi/actions";
+import { TxStillPending, txErrorText, waitForOutcome } from "@/lib/tx";
 import type { Hex } from "viem";
 import { asAddress, asBytes32 } from "@/lib/address";
 import { api, errorText, isPaymentConfirmed, type ConfirmBody } from "@/lib/http";
@@ -18,6 +19,8 @@ export function PayAction({
   kind,
   id,
   paymentId,
+  merchant,
+  termsHash,
   amount,
   apiToken,
   checkoutAddress,
@@ -26,6 +29,8 @@ export function PayAction({
   kind: "invoice" | "checkout";
   id: string;
   paymentId: string | null;
+  merchant: string;
+  termsHash: string | null;
   amount: string;
   apiToken?: string | null;
   checkoutAddress: string | null;
@@ -52,6 +57,8 @@ export function PayAction({
   const targetChain = configuredChain === 44005 || configuredChain === 31337 || configuredChain === 440050 ? configuredChain : undefined;
   const wrongChain = Boolean(isConnected && targetChain && walletChain !== targetChain);
   const payment = asBytes32(paymentId);
+  const payee = asAddress(merchant);
+  const terms = asBytes32(termsHash);
   const token = asAddress(onchainToken.data);
   const baseAmount = /^\d+$/.test(amount) ? BigInt(amount) : null;
 
@@ -94,10 +101,10 @@ export function PayAction({
   if (config.isError) return <ErrorState message={errorText(config.error)} onRetry={() => void config.refetch()} />;
 
   const shownPhase: WalletPhase = !isConnected ? "disconnected" : wrongChain ? "wrong_chain" : phase;
-  const canPay = Boolean(checkout && payment && token && baseAmount && isConnected && !wrongChain && phase !== "confirmed" && phase !== "awaiting_signature" && phase !== "submitted" && phase !== "confirming");
+  const canPay = Boolean(checkout && payment && payee && terms && token && baseAmount && isConnected && !wrongChain && phase !== "confirmed" && phase !== "awaiting_signature" && phase !== "submitted" && phase !== "confirming");
 
   async function pay() {
-    if (!checkout || !payment || !token || !baseAmount || !address) return;
+    if (!checkout || !payment || !payee || !terms || !token || !baseAmount || !address) return;
     setError(null);
     try {
       const allowance = await readContract(wagmiConfig, {
@@ -119,27 +126,35 @@ export function PayAction({
         setPhase("submitted");
         setTxHash(approveHash);
         setDetail("Approval submitted. Waiting for the receipt before pay.");
-        await waitForTransactionReceipt(wagmiConfig, { hash: approveHash });
+        const approved = await waitForOutcome(approveHash, knownChainId(targetChain));
+        if (approved.status !== "success") throw new Error("The allowance transaction failed on chain. Nothing was paid.");
       }
       setPhase("awaiting_signature");
       setDetail("Sign the checkout pay call.");
-      const hash = await writeContract(wagmiConfig, {
+      // Simulate first: a cancelled, paid, expired or wrong-wallet payment fails here with a clear reason.
+      const sim = await simulateContract(wagmiConfig, {
         address: checkout,
         abi: checkoutAbi,
         functionName: "pay",
-        args: [payment],
+        // pay() re-checks merchant, amount and terms on chain, so the payer cannot be switched to other terms.
+        args: [payment, payee!, baseAmount, terms!],
+        account: address,
         chainId: knownChainId(targetChain),
       });
+      const hash = await writeContract(wagmiConfig, sim.request);
       setTxHash(hash);
       setPhase("submitted");
       setDetail("Payment submitted. Waiting for the receipt, then SETTLARK verification.");
-      await waitForTransactionReceipt(wagmiConfig, { hash });
+      const outcome = await waitForOutcome(hash, knownChainId(targetChain));
+      if (outcome.status !== "success") throw new Error("The payment transaction reverted on chain. No tUSD8 left your wallet.");
+      if (outcome.hash !== hash) setTxHash(outcome.hash);
       setPhase("confirming");
       setPollKey((value) => value + 1);
     } catch (reason) {
+      const text = reason instanceof TxStillPending ? reason.message : txErrorText(reason);
       setPhase("failed");
-      setDetail(errorText(reason));
-      setError(errorText(reason));
+      setDetail(text);
+      setError(text);
     }
   }
 
@@ -165,7 +180,7 @@ export function PayAction({
       {error ? <Alert>{error}</Alert> : null}
       {!isConnected ? <WalletPicker /> : null}
       {wrongChain ? <ChainPanel targetChainId={targetChain} /> : null}
-      <Button disabled={!canPay || Boolean(disabledReason)} onClick={() => void pay()}>
+      <Button disabled={!canPay || Boolean(disabledReason)} loading={shownPhase === "awaiting_signature" || shownPhase === "submitted" || shownPhase === "confirming"} loadingState="sending" onClick={() => void pay()}>
         Pay
       </Button>
       {apiToken ? <p className="text-xs text-muted">Token published with this record: {apiToken}. The pay button uses the token read from the checkout contract.</p> : null}

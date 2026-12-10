@@ -12,6 +12,7 @@ import { errorText } from "@/lib/http";
 import { formatWhen, shortAddress } from "@/lib/money";
 import { useApiQuery, useAppConfig } from "@/lib/queries";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
+import { Loader } from "./settlark-mark";
 
 type ClaimRecord = {
   claimKey: string;
@@ -76,6 +77,7 @@ export function ClaimPublic({ id }: { id: string }) {
             <p className="text-sm text-danger">The connected wallet is not the committed recipient.</p>
           ) : null}
           <button type="button" className="btn btn-primary" disabled={!canClaim || busy} onClick={() => void submit()}>
+            {busy ? <Loader size={20} state="receiving" label="Waiting for wallet" /> : null}
             {busy ? "Waiting for wallet" : "Claim"}
           </button>
           {tx ? <p className="break-all text-sm">Submitted {tx}. The contract rejects a wrong recipient, a used secret, or an unfunded claim.</p> : null}

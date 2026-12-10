@@ -3,11 +3,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useConnect } from "wagmi";
 import { Button } from "@/components/ui";
-import { discoverBrowserWallets, getBrowserWallets, selectBrowserWallet, subscribeBrowserWallets, type BrowserWallet } from "@/lib/wallets";
+import { discoverBrowserWallets, getBrowserWallets, getServerBrowserWallets, selectBrowserWallet, subscribeBrowserWallets, type BrowserWallet } from "@/lib/wallets";
+import { Loader } from "./settlark-mark";
 
 export function WalletPicker({ className = "", label = "Connect wallet" }: { className?: string; label?: string }) {
   const { connect, connectors, isPending } = useConnect();
-  const wallets = useSyncExternalStore(subscribeBrowserWallets, getBrowserWallets, () => []);
+  const wallets = useSyncExternalStore(subscribeBrowserWallets, getBrowserWallets, getServerBrowserWallets);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -25,6 +26,7 @@ export function WalletPicker({ className = "", label = "Connect wallet" }: { cla
   return (
     <div className={className}>
       <Button disabled={isPending} aria-haspopup="dialog" aria-expanded={open} onClick={() => { discoverBrowserWallets(); setOpen(true); }}>
+        {isPending ? <Loader size={20} label="Waiting for wallet" /> : null}
         {isPending ? "Waiting for wallet" : label}
       </Button>
       {open ? (

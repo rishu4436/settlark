@@ -1,0 +1,85 @@
+{
+  "network": "Aevum testnet",
+  "chainId": 44005,
+  "app": "https://settlark.vercel.app",
+  "orderId": "872f94e9-2991-4ef7-af1b-3e219691b77d",
+  "orderKey": "0x4dfeb98b6575194943da027b2b6d849c14ab6d75e52643fc6d557ad9d8b6934f",
+  "finalStatus": "SETTLED",
+  "payerTxs": [
+    {
+      "step": "payer approve exact gross",
+      "hash": "0x5258e362b6adbb1f5c97121f1db54dc7fb7a5cb851e945750d7fb3691a8a201f",
+      "block": "5299773",
+      "explorer": "https://explorer-test.qday.info/tx/0x5258e362b6adbb1f5c97121f1db54dc7fb7a5cb851e945750d7fb3691a8a201f"
+    },
+    {
+      "step": "payer fund escrow",
+      "hash": "0x82c200ab8b78bf36f0e12084b670a18f8e9820f421186a9de9f12922623bf2f4",
+      "block": "5299779",
+      "explorer": "https://explorer-test.qday.info/tx/0x82c200ab8b78bf36f0e12084b670a18f8e9820f421186a9de9f12922623bf2f4"
+    }
+  ],
+  "order": {
+    "txFund": "0x82c200ab8b78bf36f0e12084b670a18f8e9820f421186a9de9f12922623bf2f4",
+    "txSettle": "0xe136fa769676e711912673b28aa7c7209b1354cb127bd613c39a5a48c5856f4f",
+    "planHash": "0x481cf7e5700117427b6e3d502dc82b782258feb1faf5908a6950f7f5c34891a0"
+  },
+  "events": [
+    {
+      "status": "QUOTED",
+      "source": "app",
+      "at": "2026-12-09T17:37:33.492Z",
+      "tx": null
+    },
+    {
+      "status": "QUOTED",
+      "source": "app",
+      "at": "2026-12-09T17:37:34.170Z",
+      "tx": null
+    },
+    {
+      "status": "QUOTED",
+      "source": "chain",
+      "at": "2026-12-09T17:37:58.989Z",
+      "tx": null
+    },
+    {
+      "status": "FUNDED",
+      "source": "chain",
+      "at": "2026-12-09T17:37:59.241Z",
+      "tx": null
+    },
+    {
+      "status": "RUNNING",
+      "source": "app",
+      "at": "2026-12-09T17:38:01.558Z",
+      "tx": null
+    },
+    {
+      "status": "DELIVERY_VERIFIED",
+      "source": "app",
+      "at": "2026-12-09T17:38:01.948Z",
+      "tx": null
+    },
+    {
+      "status": "SETTLEMENT_SUBMITTED",
+      "source": "app",
+      "at": "2026-12-09T17:38:03.613Z",
+      "tx": null
+    },
+    {
+      "status": "SETTLED",
+      "source": "chain",
+      "at": "2026-12-09T17:38:15.592Z",
+      "tx": null
+    }
+  ],
+  "tokenDeltas": {
+    "payer": "-200000",
+    "merchant": "123000",
+    "feeRecipient": "2000",
+    "fx-primary": "30000",
+    "stats": "20000",
+    "report": "25000"
+  }
+}

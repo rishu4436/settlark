@@ -4,10 +4,11 @@ import { readEnv } from "./env.js";
 import { ExecutionDisabledError, SignerMissingError, asError } from "./errors.js";
 import { applyFinalEvents, enqueueAgentOrders, enqueueFlaggedWork } from "./effects.js";
 import { runIndexer } from "./indexer.js";
-import { completeJob, failJob, heartbeat, leaseJob, parkJob } from "./jobs.js";
+import { completeJob, failJob, heartbeat, leaseJob, parkJob, recoverJobs, type RecoveryReport } from "./jobs.js";
 import { log, rpcHost, safeError } from "./log.js";
 import { dispatch } from "./dispatch.js";
 import { ensureSeasons } from "./seasons.js";
+import { writeFileSync } from "node:fs";
 
 const env = readEnv();
 if (!env.databaseUrl) {
@@ -38,6 +39,12 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
   }
   await enqueueAgentOrders(sql);
   await enqueueFlaggedWork(sql, env.payrollExecution, env.subscriptionExecution);
+  let recovery: RecoveryReport | null = null;
+  try {
+    recovery = await recoverJobs(sql);
+  } catch (error) {
+    log("recovery_failed", { error: safeError(error) });
+  }
   const job = await leaseJob(sql, env.workerId);
   if (job) {
     const timer = setInterval(() => {
@@ -56,6 +63,7 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
       clearInterval(timer);
     }
   }
+  writeStatus({ ok: !indexed.report.error, cycle: cycleNo, head: head?.toString() ?? null, applied, indexerError: indexed.report.error ?? null, leasedJob: job ? job.type : null, deadJobs: recovery?.deadTotal ?? null, requeuedJobs: recovery?.requeued ?? 0 });
   log("health", {
     cycle: cycleNo,
     chainId: env.chainId,
@@ -71,7 +79,19 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
     checkpoints: indexed.report.contracts,
     indexerError: indexed.report.error,
     leasedJob: job ? { id: job.id, type: job.type, attempts: job.attempts } : null,
+    recovery,
   });
+}
+
+/** Optional status file read by the hosted runtime's /health endpoint. Contains no secrets. */
+function writeStatus(status: Record<string, unknown>): void {
+  const file = process.env.WORKER_STATUS_FILE?.trim();
+  if (!file) return;
+  try {
+    writeFileSync(file, JSON.stringify({ ...status, chainId: env.chainId, signerConfigured: env.signerKey.length > 0, payrollExecution: env.payrollExecution, subscriptionExecution: env.subscriptionExecution, at: new Date().toISOString() }));
+  } catch {
+    // status reporting is best-effort
+  }
 }
 
 async function main(): Promise<void> {
@@ -83,6 +103,7 @@ async function main(): Promise<void> {
     try {
       await cycle(sql, cycleNo);
     } catch (error) {
+      writeStatus({ ok: false, cycle: cycleNo, database: "error" });
       log("health", { cycle: cycleNo, database: "error", error: safeError(error), signerConfigured: env.signerKey.length > 0 });
     }
     if (stopped) break;

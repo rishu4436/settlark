@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnchainCancel } from "../publish";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAccount, useChainId } from "wagmi";
@@ -31,7 +32,7 @@ export function InvoicesSection() {
   const [lines, setLines] = useState<Line[]>([{ description: "", quantity: "1", unitPrice: "" }]);
   const [recipient, setRecipient] = useState("");
   const [memo, setMemo] = useState("");
-  const [issued, setIssued] = useState<{ paymentId: string; termsHash: string; amount: string; recipient: string; checkout: string | null; publicPath: string } | null>(null);
+  const [issued, setIssued] = useState<{ paymentId: string; paymentRef: string | null; termsHash: string; amount: string; recipient: string; checkout: string | null; publicPath: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -89,7 +90,7 @@ export function InvoicesSection() {
           ))}
           <Button variant="ghost" onClick={() => setLines((current) => [...current, { description: "", quantity: "1", unitPrice: "" }])}>Add line</Button>
           {error ? <Alert>{error}</Alert> : null}
-          <Button type="submit" disabled={busy}>Create draft</Button>
+          <Button type="submit" loading={busy} disabled={busy}>Create draft</Button>
         </form>
         <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} isEmpty={Boolean(query.data) && query.data?.invoices.length === 0} empty={<EmptyState title="No invoices" body="Drafts you create will show the public link after the API returns a token." />}>
           <ul className="grid gap-3">
@@ -108,6 +109,7 @@ export function InvoicesSection() {
                       if (!body) return;
                       setIssued({
                         paymentId: String(body.paymentId),
+                        paymentRef: typeof body.paymentRef === "string" ? body.paymentRef : null,
                         termsHash: String(body.termsHash),
                         amount: String(body.amount),
                         recipient: String(body.recipient),
@@ -117,7 +119,11 @@ export function InvoicesSection() {
                       void query.refetch();
                     })}>Issue</Button>
                   ) : null}
-                  <Button variant="danger" small disabled={busy} onClick={() => void act(`/api/v1/invoices/${invoice.id}/cancel`).then(() => void query.refetch())}>Cancel</Button>
+                  {(invoice.status === "issued" || invoice.status === "cancelling") && invoice.paymentId ? (
+                    <OnchainCancelButton id={invoice.id} paymentId={invoice.paymentId} creator={invoice.recipient} onDone={() => void query.refetch()} />
+                  ) : invoice.status === "draft" ? (
+                    <Button variant="danger" small disabled={busy} onClick={() => void act(`/api/v1/invoices/${invoice.id}/cancel`).then(() => void query.refetch())}>Discard draft</Button>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -126,7 +132,19 @@ export function InvoicesSection() {
         {issued ? (
           <div className="grid gap-3">
             <p className="text-sm">Issued {issued.publicPath}. Payment id {issued.paymentId}.</p>
-            <RegisterPayment paymentId={issued.paymentId} termsHash={issued.termsHash} amount={issued.amount} recipient={issued.recipient} checkoutAddress={issued.checkout} />
+            <RegisterPayment
+              paymentId={issued.paymentId}
+              paymentRef={issued.paymentRef}
+              termsHash={issued.termsHash}
+              amount={issued.amount}
+              recipient={issued.recipient}
+              checkoutAddress={issued.checkout}
+              onRegistered={() => {
+                // The invoice stays a draft until SETTLARK reads the same terms back from chain.
+                const token = issued.publicPath.split("/").pop();
+                if (token) void fetch(`/api/v1/public/invoices/${token}/sync`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" }).then(() => query.refetch());
+              }}
+            />
           </div>
         ) : null}
       </div>
@@ -178,13 +196,14 @@ export function CheckoutSection() {
             <input className="input" value={successUrl} onChange={(event) => setSuccessUrl(event.target.value)} />
           </Field>
           {error ? <Alert>{error}</Alert> : null}
-          <Button type="submit" disabled={busy}>Create checkout</Button>
+          <Button type="submit" loading={busy} disabled={busy}>Create checkout</Button>
         </form>
         {checkout ? (
           <div className="grid gap-3">
             <p className="text-sm">Public path {String(checkout.path ?? "")}. Expires {formatWhen(checkout.expiresAt)}.</p>
             <RegisterPayment
               paymentId={String(checkout.paymentId)}
+              paymentRef={typeof checkout.paymentRef === "string" ? checkout.paymentRef : null}
               termsHash={String(checkout.termsHash)}
               amount={String(checkout.amount)}
               recipient={String(checkout.recipient)}
@@ -200,6 +219,7 @@ export function CheckoutSection() {
 }
 
 type SubscriptionRow = {
+  subRef: string | null;
   id: string;
   payer: string;
   merchant: string;
@@ -244,7 +264,8 @@ function Subscriptions({ query }: { query: ReturnType<typeof useApiQuery<{ subsc
 
   async function chainCall(row: SubscriptionRow, name: "open" | "cancel") {
     if (!contract) return;
-    const subId = asBytes32(row.subKey);
+    // open() takes the payer-scoped reference; cancel() takes the derived subscription id.
+    const subId = asBytes32(name === "open" ? row.subRef : row.subKey);
     if (!subId) {
       setError("Subscription key is not a bytes32 value.");
       return;
@@ -280,7 +301,7 @@ function Subscriptions({ query }: { query: ReturnType<typeof useApiQuery<{ subsc
             <input className="input" type={key === "expiry" ? "datetime-local" : "text"} required value={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} />
           </Field>
         ))}
-        <Button type="submit" disabled={busy}>Record subscription</Button>
+        <Button type="submit" loading={busy} disabled={busy}>Record subscription</Button>
       </form>
       <PhaseRail phase={!isConnected ? "disconnected" : wrongChain ? "wrong_chain" : phase} />
       {!contract ? <p className="text-sm text-danger">Contract not deployed</p> : null}
@@ -359,9 +380,10 @@ export function ClaimsSection() {
   const me = useMe();
   const config = useAppConfig();
   const query = useApiQuery<{ claims: { id: string; recipient: string; amount: string; status: string; expiry: string }[] }>(["claims"], "/api/v1/claims", Boolean(me.data?.user));
+  const { address: funder } = useAccount();
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
-  const [secret, setSecret] = useState<{ path: string; secret: string; explanation: string; claimKey: string; secretHash: string; recipient: string; amount: string; expiry: string } | null>(null);
+  const [secret, setSecret] = useState<{ path: string; secret: string; explanation: string; claimKey: string; claimRef: string; secretHash: string; recipient: string; amount: string; expiry: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const contract = asAddress(config.data?.contracts.claim);
@@ -370,9 +392,13 @@ export function ClaimsSection() {
       <form className="card grid gap-3 p-4" onSubmit={(event) => {
         event.preventDefault();
         setError(null);
-        void api<{ fragmentPath: string; secret: string; explanation: string; claimKey: string; secretHash: string; recipient: string; amount: string; expiry: string }>("/api/v1/claims", { method: "POST", body: JSON.stringify({ recipient, amount }) })
+        if (!funder) {
+          setError("Connect the wallet that will fund this claim. The claim id is bound to it.");
+          return;
+        }
+        void api<{ fragmentPath: string; secret: string; explanation: string; claimKey: string; claimRef: string; secretHash: string; recipient: string; amount: string; expiry: string }>("/api/v1/claims", { method: "POST", body: JSON.stringify({ recipient, amount, funder }) })
           .then((body) => {
-            setSecret({ path: body.fragmentPath, secret: body.secret, explanation: body.explanation, claimKey: body.claimKey, secretHash: body.secretHash, recipient: body.recipient, amount: body.amount, expiry: body.expiry });
+            setSecret({ path: body.fragmentPath, secret: body.secret, explanation: body.explanation, claimKey: body.claimKey, claimRef: body.claimRef, secretHash: body.secretHash, recipient: body.recipient, amount: body.amount, expiry: body.expiry });
             void query.refetch();
           })
           .catch((reason) => setError(errorText(reason)));
@@ -394,10 +420,10 @@ export function ClaimsSection() {
       ) : null}
       <div className="mt-4">
         {!contract ? <p className="mb-3 text-sm text-danger">Contract not deployed</p> : <p className="mb-3 text-sm text-muted">Funding pulls the exact tUSD8 amount into the claim escrow after you approve it.</p>}
-        <Button disabled={!contract || !secret || busy} onClick={() => {
+        <Button loading={busy} disabled={!contract || !secret || busy} onClick={() => {
           const token = asAddress(config.data?.token.address);
           const chainId = knownChainId(config.data?.chainId);
-          const claimKey = asBytes32(secret?.claimKey);
+          const claimKey = asBytes32(secret?.claimRef);
           const secretHash = asBytes32(secret?.secretHash);
           const recipient = asAddress(secret?.recipient);
           if (!contract || !token || !chainId || !secret || !claimKey || !secretHash || !recipient) return;
@@ -426,5 +452,19 @@ export function ClaimsSection() {
         </QueryState>
       </div>
     </Gate>
+  );
+}
+
+/** Published invoices are cancelled by the merchant wallet on chain (Checkout.cancel), never only in the database. */
+function OnchainCancelButton({ id, paymentId, creator, onDone }: { id: string; paymentId: string; creator: string; onDone: () => void }) {
+  const canceller = useOnchainCancel();
+  const busy = canceller.phase === "signing" || canceller.phase === "mining" || canceller.phase === "confirming";
+  return (
+    <span className="grid gap-1">
+      <Button variant="danger" small disabled={busy} loading={busy} onClick={() => void canceller.cancel({ id, paymentId, creator }).then(onDone)}>
+        Cancel on chain
+      </Button>
+      {canceller.error ? <Alert>{canceller.error}</Alert> : null}
+    </span>
   );
 }

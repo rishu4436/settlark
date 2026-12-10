@@ -1,23 +1,24 @@
 # Build status
 
-Updated 7 December 2026. Status words are module states, not a percentage. Rows marked "previously recorded" were already in this file and were not re-run by the platform pass.
+Updated 9 December 2026 (IST). Labels are defined in `docs/REMEDIATION.md`.
 
-| Module | Status | Evidence |
-|---|---|---|
-| Contracts: checkout, escrow, claim, batch, subscription | LOCAL_VERIFIED | `forge test` in this session: 24 passed, 0 failed. Escrow fuzz ran 129 times inside that suite. The later platform pass did not re-run Foundry. |
-| Fork against real tUSD8 | FORK_VERIFIED | That same `forge test` included AevumForkTest: token domain, checkout payment, and the 2 tUSD8 escrow settlement. Fork only. Not an Aevum deployment. |
-| Core money, state, rewards, referrals | LOCAL_VERIFIED | This pass ran `pnpm --filter @settlark/core test`: Vitest, 13 passed. |
-| Deterministic planner | Previously recorded as LOCAL_VERIFIED | Earlier note: `@settlark/agent` 1 passed. Not re-run in this pass. |
-| API and database schema | IMPLEMENTING | Schema and `/api/v1` routes exist. Postgres was not started. |
-| Web UI | IMPLEMENTING | Not browser-tested in this pass. |
-| Aevum deployment | EXTERNAL_BLOCKED | No deployer key was used. No contract addresses were written. |
-| ERC-4337, paymaster, x402, ERC-8004 | EXTERNAL_BLOCKED | No authoritative testnet addresses. Not simulated. |
-| Worker | IMPLEMENTING | Typecheck passed. Not run against Postgres or a chain. No transaction was broadcast. |
-| SDK | IMPLEMENTING | Typecheck passed. Not called against a live API in this pass. |
-| MCP | LOCAL_VERIFIED for tool listing only | Typecheck passed. `node examples/mcp-client.mjs` exited 0 and listed the eight tools. Draft inserts were not executed because Postgres was down. |
-| Demo providers | LOCAL_VERIFIED for the smoke calls | Stats, report, and market HTTP calls above. Market used Frankfurter. See `docs/EVIDENCE.md`. |
-| Shanghai checker | LOCAL_VERIFIED against existing artifacts | `node tools/check-shanghai.mjs` on the existing `contracts/out`: 33 runtime artifacts, exit 0. `forge build` was not run in this pass. |
-| Examples unconfigured path | LOCAL_VERIFIED | Both merchant and agent examples exited 1 with no network success and no transaction. |
-| CI workflow | IMPLEMENTING | `.github/workflows/ci.yml` is written. This pass did not run GitHub Actions. |
-
-The platform pass did not re-run Foundry. The earlier `forge test` in this session is the contract evidence above. Docker Desktop was not running.
+| Module | Status | Evidence | Remaining limitation |
+|---|---|---|---|
+| Workflow escrow | LOCAL_VERIFIED, FORK_VERIFIED, TESTNET_VERIFIED | 26 unit + 3 invariants; fork settle; real fund+settle on Aevum | Guardian is a testnet key |
+| Checkout / invoices | LOCAL_VERIFIED, FORK_VERIFIED | 16 product tests, fork pay, web issue test | Deployed, no testnet payment run yet |
+| Claim escrow | LOCAL_VERIFIED (contract) / IMPLEMENTED_UNVERIFIED (UI) | product tests | Browser flow not automated |
+| Batch payout | LOCAL_VERIFIED (contract) / IMPLEMENTED_UNVERIFIED (UI) | product tests, rowsHash binding | Worker execution must stay off |
+| Subscriptions | LOCAL_VERIFIED (contract) / IMPLEMENTED_UNVERIFIED (UI) | product tests | `SUBSCRIPTION_EXECUTION` off |
+| Planner + signed quotes | LOCAL_VERIFIED | agent 7, core 24 | — |
+| Providers (demo) | LOCAL_VERIFIED | providers 3 + e2e | Operated by SETTLARK, not independent |
+| Worker executor + indexer + rewards | LOCAL_VERIFIED | worker e2e 6 | Dead job may leave intermediate state |
+| Web API + auth | LOCAL_VERIFIED | web 12 | — |
+| Web UI | IMPLEMENTED_UNVERIFIED (browser) | `next build` pass, screenshots | Wallet flows not E2E-automated |
+| DB + migrations | LOCAL_VERIFIED | db 4 (blank DB), 0000-0003 | — |
+| SDK | LOCAL_VERIFIED | sdk 3 | Bearer API keys NOT_IMPLEMENTED |
+| MCP | LOCAL_VERIFIED | mcp 4 | Single token-mapped org |
+| CI | IMPLEMENTED_UNVERIFIED | `.github/workflows/ci.yml` | Runs on the PR |
+| Aevum deployment | TESTNET_VERIFIED | 5 contracts at block 5297671; on-chain reads match; see `docs/DEPLOYMENT.md` | Explorer source verification not done |
+| Testnet journey (0.2 tUSD8) | TESTNET_VERIFIED | 3 txs, exact deltas, SETTLED; `docs/EVIDENCE.md` | Local providers, one run, happy path only |
+| Public app | BLOCKED_EXTERNAL | — | Hosting + DB + secrets + approval |
+| ERC-4337, paymaster, x402, ERC-8004 | NOT_IMPLEMENTED | — | Not claimed |

@@ -21,10 +21,10 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       <header className="border-b border-line">
-        <div className="mx-auto flex max-w-page items-center justify-between gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-page items-center justify-between gap-2 px-4 py-4 sm:gap-4">
           <div>
             <Wordmark />
-            <p className="mt-1 hidden text-xs text-muted sm:block">Money without boundaries.</p>
+            <p className="mt-1 hidden text-xs text-muted sm:block">Bill anyone by @name.</p>
           </div>
           <nav aria-label="Primary" className="hidden items-center gap-4 lg:flex">
             {LINKS.map(([href, label]) => (
@@ -34,16 +34,18 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           <div className="flex items-center gap-2">
-            <ThemeToggle />
+            <span className="hidden sm:inline-flex">
+              <ThemeToggle />
+            </span>
             <Link href="/sign-in" className="btn btn-ghost btn-small hidden sm:inline-flex">
               Sign in
             </Link>
-            <Link href="/sign-in" className="btn btn-primary btn-small">
-              Get started
+            <Link href="/app" className="btn btn-primary btn-small">
+              Open app
             </Link>
             <button type="button" className="btn btn-ghost btn-small lg:hidden" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen((value) => !value)}>
               {open ? <X aria-hidden className="h-4 w-4" /> : <Menu aria-hidden className="h-4 w-4" />}
-              Menu
+              <span className="sr-only sm:not-sr-only">Menu</span>
             </button>
           </div>
         </div>
@@ -62,7 +64,7 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
         <div className="mx-auto grid max-w-page gap-6 px-4 py-10 sm:grid-cols-2">
           <div>
             <Wordmark />
-            <p className="mt-3 max-w-sm text-sm text-muted">Money without boundaries. Aevum testnet settlement. No custody of checkout funds.</p>
+            <p className="mt-3 max-w-sm text-sm text-muted">Bill anyone by @name. Aevum testnet settlement. No custody of checkout funds.</p>
           </div>
           <nav aria-label="Footer" className="flex flex-wrap content-start gap-x-4 gap-y-2 text-sm">
             {LINKS.map(([href, label]) => (

@@ -23,6 +23,8 @@ export const users = pgTable("users", {
   leaderboardOptIn: boolean("leaderboard_opt_in").notNull().default(false),
   onboardingRole: text("onboarding_role").notNull().default("individual"),
   onboardingCompletedAt: ts("onboarding_completed_at"),
+  // Platform-level role, separate from organization roles. Only "operator" grants platform capabilities.
+  platformRole: text("platform_role"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
@@ -103,20 +105,29 @@ export const workflows = pgTable("workflows", {
   orgId: uuid("org_id").notNull().references(() => organizations.id),
   name: text("name").notNull(),
   status: text("status").notNull().default("draft"),
+  publishedVersionId: uuid("published_version_id"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
-export const workflowVersions = pgTable("workflow_versions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  workflowId: uuid("workflow_id").notNull().references(() => workflows.id),
-  version: integer("version").notNull(),
-  graph: jsonb("graph").notNull(),
-  price: money("price").notNull(),
-  maxProviderCost: money("max_provider_cost").notNull(),
-  feeBps: integer("fee_bps").notNull(),
-  minMarginBps: integer("min_margin_bps").notNull(),
-  publishedAt: ts("published_at"),
-});
+/** Immutable once published: edits create a new version row. contentHash commits to graph + economics. */
+export const workflowVersions = pgTable(
+  "workflow_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workflowId: uuid("workflow_id").notNull().references(() => workflows.id),
+    version: integer("version").notNull(),
+    graph: jsonb("graph").notNull(),
+    price: money("price").notNull(),
+    maxProviderCost: money("max_provider_cost").notNull(),
+    feeBps: integer("fee_bps").notNull(),
+    minMarginBps: integer("min_margin_bps").notNull(),
+    contentHash: text("content_hash"),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    publishedAt: ts("published_at"),
+  },
+  (t) => [uniqueIndex("workflow_versions_wf_version").on(t.workflowId, t.version)],
+);
 
 export const products = pgTable("products", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -142,6 +153,7 @@ export const invoices = pgTable("invoices", {
   memo: text("memo").notNull().default(""),
   termsHash: text("terms_hash"),
   paymentId: text("payment_id"),
+  paymentRef: text("payment_ref"),
   amount: money("amount").notNull(),
   recipient: text("recipient").notNull(),
   chainId: integer("chain_id").notNull(),
@@ -150,7 +162,29 @@ export const invoices = pgTable("invoices", {
   createdAt: ts("created_at").notNull().defaultNow(),
   issuedAt: ts("issued_at"),
   paidAt: ts("paid_at"),
-});
+  // Wallet-first invoices: who it is billed to (payer wallet, optional for open pay links) and who created it.
+  payerAddress: text("payer_address"),
+  creatorAddress: text("creator_address"),
+  subtotal: money("subtotal"),
+  discount: money("discount").notNull().default("0"),
+  taxBps: integer("tax_bps").notNull().default(0),
+  acceptedTokens: jsonb("accepted_tokens").$type<string[]>(),
+  senderName: text("sender_name"),
+  senderDetails: text("sender_details"),
+  // Lifecycle (0005): the payer wallet bound on chain (null = open link, OPEN_PAYER), who actually paid (from the Paid
+  // event), publication/cancellation tx hashes for recovery, a client idempotency key, and the privacy switch.
+  expectedPayer: text("expected_payer"),
+  paidByAddress: text("paid_by_address"),
+  idempotencyKey: text("idempotency_key"),
+  publishTxHash: text("publish_tx_hash"),
+  publishSubmittedAt: ts("publish_submitted_at"),
+  cancelTxHash: text("cancel_tx_hash"),
+  cancelSubmittedAt: ts("cancel_submitted_at"),
+  pendingPayTxHash: text("pending_pay_tx_hash"),
+  pendingPaySubmittedAt: ts("pending_pay_submitted_at"),
+  lastSyncError: text("last_sync_error"),
+  detailsPublic: boolean("details_public").notNull().default(true),
+}, (t) => [uniqueIndex("invoices_creator_idempotency").on(t.creatorAddress, t.idempotencyKey)]);
 
 export const invoiceLines = pgTable("invoice_lines", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -172,6 +206,7 @@ export const checkouts = pgTable("checkouts", {
   expiresAt: ts("expires_at").notNull(),
   successUrl: text("success_url"),
   paymentId: text("payment_id"),
+  paymentRef: text("payment_ref"),
   termsHash: text("terms_hash").notNull(),
   txHash: text("tx_hash"),
   createdAt: ts("created_at").notNull().defaultNow(),
@@ -191,6 +226,12 @@ export const orders = pgTable("orders", {
   minMarginBps: integer("min_margin_bps").notNull(),
   chainId: integer("chain_id").notNull(),
   orderKey: text("order_key").notNull().unique(),
+  orderRef: text("order_ref"),
+  planHash: text("plan_hash"),
+  recipientsHash: text("recipients_hash"),
+  outputHash: text("output_hash"),
+  receiptHash: text("receipt_hash"),
+  deliverable: jsonb("deliverable"),
   policyVersion: integer("policy_version").notNull().default(1),
   workflowHash: text("workflow_hash"),
   agentAddress: text("agent_address"),
@@ -243,32 +284,52 @@ export const quotes = pgTable("quotes", {
   providerId: uuid("provider_id").notNull().references(() => providers.id),
   amount: money("amount").notNull(),
   expiresAt: ts("expires_at").notNull(),
-  nonce: text("nonce").notNull(),
+  nonce: text("nonce").notNull().unique(),
   signature: text("signature"),
   outputSchema: text("output_schema").notNull(),
   accepted: boolean("accepted").notNull().default(false),
+  nodeId: text("node_id"),
+  role: text("role"),
+  body: jsonb("body"),
+  consumedAt: ts("consumed_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
-export const workflowRuns = pgTable("workflow_runs", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  orderId: uuid("order_id").references(() => orders.id),
-  versionId: uuid("version_id").references(() => workflowVersions.id),
-  mode: text("mode").notNull(),
-  status: text("status").notNull(),
-  output: jsonb("output"),
-  createdAt: ts("created_at").notNull().defaultNow(),
-});
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id").references(() => orders.id),
+    versionId: uuid("version_id").references(() => workflowVersions.id),
+    mode: text("mode").notNull(),
+    status: text("status").notNull(),
+    output: jsonb("output"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("workflow_runs_order_mode").on(t.orderId, t.mode)],
+);
 
-export const workflowSteps = pgTable("workflow_steps", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  runId: uuid("run_id").notNull().references(() => workflowRuns.id),
-  nodeId: text("node_id").notNull(),
-  status: text("status").notNull(),
-  detail: jsonb("detail"),
-  cost: money("cost"),
-  createdAt: ts("created_at").notNull().defaultNow(),
-});
+export const workflowSteps = pgTable(
+  "workflow_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull().references(() => workflowRuns.id),
+    nodeId: text("node_id").notNull(),
+    status: text("status").notNull(),
+    detail: jsonb("detail"),
+    cost: money("cost"),
+    providerKey: text("provider_key"),
+    recipient: text("recipient"),
+    quoteNonce: text("quote_nonce"),
+    output: jsonb("output"),
+    outputHash: text("output_hash"),
+    receipt: jsonb("receipt"),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("workflow_steps_run_node").on(t.runId, t.nodeId)],
+);
 
 export const agentGrants = pgTable("agent_grants", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -301,6 +362,9 @@ export const jobs = pgTable(
     lastError: text("last_error"),
     runAfter: ts("run_after").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
+    // Dead-job recovery (0005): when it died, and how many times it was put back (capped by the worker).
+    deadAt: ts("dead_at"),
+    requeues: integer("requeues").notNull().default(0),
   },
   (t) => [uniqueIndex("jobs_idempotency").on(t.idempotencyKey)],
 );
@@ -438,6 +502,7 @@ export const partnerCommissions = pgTable(
 
 export const riskReviews = pgTable("risk_reviews", {
   id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id"),
   userId: uuid("user_id").references(() => users.id),
   subjectType: text("subject_type").notNull(),
   subjectId: text("subject_id").notNull(),
@@ -460,6 +525,8 @@ export const claimLinks = pgTable("claim_links", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id),
   claimKey: text("claim_key").notNull().unique(),
+  claimRef: text("claim_ref"),
+  funder: text("funder"),
   recipient: text("recipient").notNull(),
   amount: money("amount").notNull(),
   expiry: ts("expiry").notNull(),
@@ -476,6 +543,10 @@ export const payrollBatches = pgTable("payroll_batches", {
   total: money("total").notNull(),
   rowCount: integer("row_count").notNull(),
   approvedBy: uuid("approved_by"),
+  batchKey: text("batch_key"),
+  rowsHash: text("rows_hash"),
+  payer: text("payer"),
+  expiry: ts("expiry"),
   txHash: text("tx_hash"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
@@ -503,6 +574,7 @@ export const subscriptions = pgTable("subscriptions", {
   expiry: ts("expiry").notNull(),
   active: boolean("active").notNull().default(true),
   subKey: text("sub_key").notNull().unique(),
+  subRef: text("sub_ref"),
   chainId: integer("chain_id").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
@@ -583,4 +655,76 @@ export const receipts = pgTable("receipts", {
   payload: jsonb("payload").notNull(),
   outputHash: text("output_hash").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Shared, persistent fixed-window rate limiter (works across serverless instances). */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);
+
+/** One handle per wallet address (checksummed). Handles are lowercase and globally unique. */
+export const usernames = pgTable(
+  "usernames",
+  {
+    address: text("address").primaryKey(),
+    handle: text("handle").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    claimedAt: ts("claimed_at").notNull().defaultNow(),
+    changedAt: ts("changed_at"),
+    /** How wallet ownership was proven: "signature" (one-time, domain-bound claim) or "session" (SIWE sign-in). */
+    proof: text("proof"),
+    /** Real-world business identity review. Separate from wallet ownership; null until reviewed. */
+    businessVerifiedAt: ts("business_verified_at"),
+    businessName: text("business_name"),
+  },
+  (t) => [uniqueIndex("usernames_handle_unique").on(t.handle)],
+);
+
+/** One-time, domain-bound nonces for username claim signatures. consumed_at flips once; replays fail. */
+export const usernameClaimNonces = pgTable("username_claim_nonces", {
+  nonce: text("nonce").primaryKey(),
+  address: text("address").notNull(),
+  handle: text("handle").notNull(),
+  domain: text("domain").notNull(),
+  chainId: integer("chain_id").notNull(),
+  message: text("message").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  expiresAt: ts("expires_at").notNull(),
+  consumedAt: ts("consumed_at"),
+});
+
+/** A handle given up by a wallet stays reserved for that wallet until hold_until. */
+export const usernameReleases = pgTable("username_releases", {
+  handle: text("handle").primaryKey(),
+  previousAddress: text("previous_address").notNull(),
+  holdUntil: ts("hold_until").notNull(),
+});
+
+/** Saved contacts per wallet (owner). */
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerAddress: text("owner_address").notNull(),
+    address: text("address").notNull(),
+    label: text("label").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contacts_owner_address_unique").on(t.ownerAddress, t.address)],
+);
+
+/** Per-wallet defaults used when creating invoices. */
+export const accountPrefs = pgTable("account_prefs", {
+  address: text("address").primaryKey(),
+  acceptedTokens: jsonb("accepted_tokens").$type<string[]>().notNull().default(["tUSD8"]),
+  defaultNote: text("default_note"),
+  senderName: text("sender_name"),
+  senderDetails: text("sender_details"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
 });

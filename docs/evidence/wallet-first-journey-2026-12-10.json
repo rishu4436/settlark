@@ -1,0 +1,98 @@
+{
+  "url": "https://settlark.vercel.app",
+  "chainIdFromRpc": 44005,
+  "startedAt": "2026-12-10T02:02:47.668Z",
+  "steps": [
+    {
+      "step": "signed-in",
+      "at": "2026-12-10T02:02:52.545Z",
+      "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+      "payer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c"
+    },
+    {
+      "step": "resolved",
+      "at": "2026-12-10T02:02:55.368Z",
+      "query": "@lark_payer",
+      "resolved": {
+        "kind": "username",
+        "address": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+        "handle": "lark_payer"
+      }
+    },
+    {
+      "step": "balances-before",
+      "at": "2026-12-10T02:02:56.844Z",
+      "merchant": {
+        "tUSD8": "246000",
+        "tQDAYwei": "2994076842000000000"
+      },
+      "payer": {
+        "tUSD8": "1600000",
+        "tQDAYwei": "2998604538888640000"
+      }
+    },
+    {
+      "step": "broadcast",
+      "at": "2026-12-10T02:03:08.028Z",
+      "by": "merchant",
+      "hash": "0x67d301645a1473b2568a3145536809c26994364276567b84f87cbb49f0bcc9c9",
+      "to": "0x5dB54463FE248eb218F0909591974f065f45b656",
+      "selector": "0xe1a0807d"
+    },
+    {
+      "step": "invoice-sent",
+      "at": "2026-12-10T02:03:26.449Z",
+      "number": "SL-261210-ATSK",
+      "id": "8066fcd4-b0c7-49ab-8c97-2373e0aae325",
+      "amount": "20000",
+      "payer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+      "paymentId": "0x2bf2c6ebf8683869bc8cc0ab0bee1ae99856f49990c9d2d5b58bc428b549f1f4",
+      "link": "https://settlark.vercel.app/invoice/c43NROdIcTXsNzYg1SW-OQ"
+    },
+    {
+      "step": "payer-card-fees",
+      "at": "2026-12-10T02:03:39.629Z",
+      "text": "Invoice amount 0.02 tUSD8 SETTLARK fee 0 tUSD8 Network fee (est., at most) 0.00018 tQDAY You pay 0.02 tUSD8 + 0.00018 tQDAY One network: Aevum testnet. 1 wallet confirmation. No email code: your wallet signature is the confirmation."
+    },
+    {
+      "step": "broadcast",
+      "at": "2026-12-10T02:03:41.763Z",
+      "by": "payer",
+      "hash": "0x1164eeecab1acc2005918a0026b06f7bc1a5efd12d9f369a261dff50149dd0aa",
+      "to": "0x5dB54463FE248eb218F0909591974f065f45b656",
+      "selector": "0x926b1e18"
+    },
+    {
+      "step": "paid",
+      "at": "2026-12-10T02:04:00.444Z",
+      "status": "paid",
+      "txHash": "0x1164eeecab1acc2005918a0026b06f7bc1a5efd12d9f369a261dff50149dd0aa",
+      "paidAt": "2026-12-10T02:03:56.787Z",
+      "explorer": "https://explorer-test.qday.info/tx/0x1164eeecab1acc2005918a0026b06f7bc1a5efd12d9f369a261dff50149dd0aa"
+    },
+    {
+      "step": "balances-after",
+      "at": "2026-12-10T02:04:01.592Z",
+      "merchant": {
+        "tUSD8": "266000",
+        "tQDAYwei": "2994076839588519432"
+      },
+      "payer": {
+        "tUSD8": "1580000",
+        "tQDAYwei": "2998604536989205033"
+      }
+    }
+  ],
+  "transactions": [
+    {
+      "by": "merchant",
+      "hash": "0x67d301645a1473b2568a3145536809c26994364276567b84f87cbb49f0bcc9c9"
+    },
+    {
+      "by": "payer",
+      "hash": "0x1164eeecab1acc2005918a0026b06f7bc1a5efd12d9f369a261dff50149dd0aa"
+    }
+  ],
+  "consoleErrors": [],
+  "finishedAt": "2026-12-10T02:04:22.737Z"
+}
