@@ -21,7 +21,7 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       <header className="border-b border-line">
-        <div className="mx-auto flex max-w-page items-center justify-between gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-page items-center justify-between gap-2 px-4 py-4 sm:gap-4">
           <div>
             <Wordmark />
             <p className="mt-1 hidden text-xs text-muted sm:block">Bill anyone by @name.</p>
@@ -34,7 +34,9 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           <div className="flex items-center gap-2">
-            <ThemeToggle />
+            <span className="hidden sm:inline-flex">
+              <ThemeToggle />
+            </span>
             <Link href="/sign-in" className="btn btn-ghost btn-small hidden sm:inline-flex">
               Sign in
             </Link>
@@ -43,7 +45,7 @@ export function SiteFrame({ children }: { children: React.ReactNode }) {
             </Link>
             <button type="button" className="btn btn-ghost btn-small lg:hidden" aria-expanded={open} aria-controls="mobile-nav" onClick={() => setOpen((value) => !value)}>
               {open ? <X aria-hidden className="h-4 w-4" /> : <Menu aria-hidden className="h-4 w-4" />}
-              Menu
+              <span className="sr-only sm:not-sr-only">Menu</span>
             </button>
           </div>
         </div>

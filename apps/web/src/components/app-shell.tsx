@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="pb-28 lg:pb-10">
+      <div className="min-w-0 pb-28 lg:pb-10">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden">
           <Wordmark href="/app" />
           <Link href="/app/settings" aria-label="Account settings" className="flex items-center gap-2 text-sm no-underline text-ink">

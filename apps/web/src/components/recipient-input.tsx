@@ -126,10 +126,10 @@ export function ResolveStatus({ value, loading, data, hint }: { value: string; l
   if (data.kind === "unknown_username") return <span className="text-xs text-danger">No wallet has claimed @{data.handle} yet. Check the spelling or paste their 0x address.</span>;
   if (data.kind === "empty") return <span className="text-xs text-muted">{hint}</span>;
   return (
-    <span className="flex items-center gap-2 rounded-lg border border-line bg-raised px-2 py-1 text-xs" data-testid="resolved-recipient">
+    <span className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-raised px-2 py-1 text-xs" data-testid="resolved-recipient">
       <Identicon address={data.address} size={22} />
-      <span className="font-medium text-ink">{data.handle ? `@${data.handle}` : "No username yet"}</span>
-      <span className="truncate font-mono text-muted" title={data.address}>
+      <span className="shrink-0 font-medium text-ink">{data.handle ? `@${data.handle}` : "No username yet"}</span>
+      <span className="min-w-0 truncate font-mono text-muted" title={data.address}>
         {data.address}
       </span>
     </span>

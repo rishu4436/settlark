@@ -135,10 +135,10 @@ export function CreateInvoice() {
   const toWho = openLink ? null : isResolvedWallet(resolved.data) ? { address: resolved.data.address, handle: resolved.data.handle } : null;
   return (
     <>
-      <PageHead title={openLink ? "Request money" : "New invoice"} sub={openLink ? "Make a pay link anyone can settle from their wallet." : "Fill in the form. The slip next to it is exactly what they’ll see, updated as you type."} />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+      <PageHead title={openLink ? "Request money" : "New invoice"} sub={openLink ? "Make a pay link anyone can settle from their wallet." : "Fill in the form. The preview is exactly what they’ll see, updated as you type."} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <form
-          className="grid content-start gap-5"
+          className="grid min-w-0 content-start gap-5"
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
@@ -151,7 +151,7 @@ export function CreateInvoice() {
                 [false, "A specific person"],
                 [true, "Anyone with the link"],
               ].map(([value, label]) => (
-                <button key={String(value)} type="button" role="radio" aria-checked={openLink === value} className={`flex-1 rounded-lg px-3 py-2 font-medium ${openLink === value ? "bg-card text-ink shadow-sm" : "text-muted"}`} onClick={() => setOpenLink(value as boolean)}>
+                <button key={String(value)} type="button" role="radio" aria-checked={openLink === value} className={`min-w-0 flex-1 rounded-lg px-2 py-2 font-medium sm:px-3 ${openLink === value ? "bg-card text-ink shadow-sm" : "text-muted"}`} onClick={() => setOpenLink(value as boolean)}>
                   {label as string}
                 </button>
               ))}

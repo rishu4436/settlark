@@ -139,6 +139,7 @@ body {
 }
 
 .card {
+  min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 1.25rem;
@@ -261,4 +262,9 @@ body {
   body { background: #fff; }
   .slip { box-shadow: none; border-color: #ccc; }
   .print-only { display: block !important; }
+}
+
+/* Grid items may shrink below their content width, so long addresses truncate instead of widening the page on phones. */
+.grid > * {
+  min-width: 0;
 }
