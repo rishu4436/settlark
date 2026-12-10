@@ -89,7 +89,7 @@ export function InvoicesSection() {
           ))}
           <Button variant="ghost" onClick={() => setLines((current) => [...current, { description: "", quantity: "1", unitPrice: "" }])}>Add line</Button>
           {error ? <Alert>{error}</Alert> : null}
-          <Button type="submit" disabled={busy}>Create draft</Button>
+          <Button type="submit" loading={busy} disabled={busy}>Create draft</Button>
         </form>
         <QueryState loading={query.isLoading} error={query.error} onRetry={() => void query.refetch()} isEmpty={Boolean(query.data) && query.data?.invoices.length === 0} empty={<EmptyState title="No invoices" body="Drafts you create will show the public link after the API returns a token." />}>
           <ul className="grid gap-3">
@@ -179,7 +179,7 @@ export function CheckoutSection() {
             <input className="input" value={successUrl} onChange={(event) => setSuccessUrl(event.target.value)} />
           </Field>
           {error ? <Alert>{error}</Alert> : null}
-          <Button type="submit" disabled={busy}>Create checkout</Button>
+          <Button type="submit" loading={busy} disabled={busy}>Create checkout</Button>
         </form>
         {checkout ? (
           <div className="grid gap-3">
@@ -284,7 +284,7 @@ function Subscriptions({ query }: { query: ReturnType<typeof useApiQuery<{ subsc
             <input className="input" type={key === "expiry" ? "datetime-local" : "text"} required value={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} />
           </Field>
         ))}
-        <Button type="submit" disabled={busy}>Record subscription</Button>
+        <Button type="submit" loading={busy} disabled={busy}>Record subscription</Button>
       </form>
       <PhaseRail phase={!isConnected ? "disconnected" : wrongChain ? "wrong_chain" : phase} />
       {!contract ? <p className="text-sm text-danger">Contract not deployed</p> : null}
@@ -403,7 +403,7 @@ export function ClaimsSection() {
       ) : null}
       <div className="mt-4">
         {!contract ? <p className="mb-3 text-sm text-danger">Contract not deployed</p> : <p className="mb-3 text-sm text-muted">Funding pulls the exact tUSD8 amount into the claim escrow after you approve it.</p>}
-        <Button disabled={!contract || !secret || busy} onClick={() => {
+        <Button loading={busy} disabled={!contract || !secret || busy} onClick={() => {
           const token = asAddress(config.data?.token.address);
           const chainId = knownChainId(config.data?.chainId);
           const claimKey = asBytes32(secret?.claimRef);

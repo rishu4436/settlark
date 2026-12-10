@@ -172,7 +172,7 @@ export function PayAction({
       {error ? <Alert>{error}</Alert> : null}
       {!isConnected ? <WalletPicker /> : null}
       {wrongChain ? <ChainPanel targetChainId={targetChain} /> : null}
-      <Button disabled={!canPay || Boolean(disabledReason)} onClick={() => void pay()}>
+      <Button disabled={!canPay || Boolean(disabledReason)} loading={shownPhase === "awaiting_signature" || shownPhase === "submitted" || shownPhase === "confirming"} loadingState="sending" onClick={() => void pay()}>
         Pay
       </Button>
       {apiToken ? <p className="text-xs text-muted">Token published with this record: {apiToken}. The pay button uses the token read from the checkout contract.</p> : null}

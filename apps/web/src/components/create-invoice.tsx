@@ -11,6 +11,7 @@ import { RecipientInput, isResolvedWallet } from "./recipient-input";
 import { ShareRow } from "./share-panel";
 import { WhoTag } from "./identity";
 import { Alert } from "./ui";
+import { Loader, SettlarkMark } from "./settlark-mark";
 import { PublishButton, WalletFix, usePublish, useWalletReady } from "./publish";
 import { api, errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
@@ -270,7 +271,7 @@ export function CreateInvoice() {
           {error ? <Alert>{error}</Alert> : null}
           <div className="sticky bottom-[4.2rem] z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-raised p-3 lg:bottom-4">
             <button type="submit" className="btn btn-primary" disabled={!valid || busy} aria-disabled={!valid || busy} aria-describedby="create-why">
-              {publisher.phase === "signing" ? "Confirm in your wallet…" : publisher.phase === "mining" ? "Publishing…" : busy ? "Saving…" : openLink ? "Create pay link" : "Send invoice"}
+              {publisher.phase === "signing" ? <><Loader size={20} label="Confirm in your wallet" />Confirm in your wallet…</> : publisher.phase === "mining" ? <><Loader size={20} state="sending" label="Publishing" />Publishing…</> : busy ? <><Loader size={20} label="Saving invoice" />Saving…</> : openLink ? "Create pay link" : "Send invoice"}
             </button>
             <span id="create-why" className="text-sm text-muted">
               {valid ? `${formatTokenAmount(totals.total)} tUSD8 · ${openLink ? "anyone with the link" : whoLabel(toWho)}` : problems[0]}
@@ -321,10 +322,8 @@ function SentScreen({ invoice, onAnother }: { invoice: WalletInvoice; onAnother:
   const who = invoice.to ? whoLabel(invoice.to) : null;
   return (
     <section className="mx-auto grid max-w-xl gap-6 py-6 text-center" aria-live="polite">
-      <div className="mx-auto grid h-16 w-16 place-content-center rounded-full bg-emerald text-on-emerald">
-        <svg viewBox="0 0 24 24" className="h-8 w-8" aria-hidden="true">
-          <path d="M5 12.5 10 17 19 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+      <div className="mx-auto">
+        <SettlarkMark size={80} state="success" label="Invoice sent" />
       </div>
       <div>
         <h1 className="font-display text-4xl" data-testid="sent-title">{who ? `Invoice sent to ${who}` : "Your pay link is ready"}</h1>

@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { Identicon } from "./identity";
 import { shortAddr, useContacts, useResolve, type Resolved } from "@/lib/wallet-api";
+import { Loader } from "./settlark-mark";
 
 /**
  * One field that accepts @username or 0x address, resolves live, and suggests saved contacts and recent recipients.
@@ -121,7 +122,7 @@ export function RecipientInput({
 
 export function ResolveStatus({ value, loading, data, hint }: { value: string; loading: boolean; data: Resolved | undefined; hint: string }) {
   if (!value.trim()) return <span className="text-xs text-muted">{hint}</span>;
-  if (loading || !data) return <span className="text-xs text-muted">Looking up…</span>;
+  if (loading || !data) return <Loader size={18} label="Looking up" showLabel />;
   if (data.kind === "invalid") return <span className="text-xs text-danger">{data.reason}</span>;
   if (data.kind === "unknown_username") return <span className="text-xs text-danger">No wallet has claimed @{data.handle} yet. Check the spelling or paste their 0x address.</span>;
   if (data.kind === "empty") return <span className="text-xs text-muted">{hint}</span>;

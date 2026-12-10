@@ -409,3 +409,57 @@ body {
 .font-brand {
   font-family: var(--font-brand), var(--font-sans), system-ui, sans-serif;
 }
+
+/* loading: no direction. The pulse sweeps up-right, then back down-left; both arrowheads breathe together. */
+.slm[data-state="loading"] .slm-head {
+  fill: var(--brand-mint-pale);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slm[data-state="loading"] .slm-pulse {
+    opacity: 0.9;
+    animation: slm-sweep 2.4s ease-in-out infinite;
+  }
+  .slm[data-state="loading"] .slm-head {
+    animation: slm-breathe 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes slm-sweep {
+  0% {
+    stroke-dashoffset: 26;
+  }
+  50% {
+    stroke-dashoffset: -100;
+  }
+  100% {
+    stroke-dashoffset: 26;
+  }
+}
+@keyframes slm-breathe {
+  0% {
+    transform: scale(1);
+    fill: var(--brand-mint);
+  }
+  100% {
+    transform: scale(1.14);
+    fill: var(--brand-mint-pale);
+  }
+}
+
+/* Loader wrapper */
+.sll {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.sll-page {
+  display: grid;
+  place-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 3rem 1rem;
+  text-align: center;
+}
+.sll-text {
+  color: var(--muted);
+  font-size: 0.875rem;
+}

@@ -8,11 +8,12 @@ import { useId } from "react";
  *  - idle       static
  *  - sending    a light pulse runs bottom-left → top-right and the right arrowhead pushes out
  *  - receiving  the reverse: pulse runs top-right → bottom-left and the left arrowhead pulls in
+ *  - loading    neutral, continuous: a light pulse sweeps both directions and both arrowheads breathe
  *  - success    one pop, both heads flash, then rest
  * Pure SVG + CSS (see globals.css, `.slm-*`). prefers-reduced-motion turns every animation off; the
  * state is still readable from a static highlight on the active arrowhead.
  */
-export type MarkState = "idle" | "sending" | "receiving" | "success";
+export type MarkState = "idle" | "sending" | "receiving" | "loading" | "success";
 
 const TOP = "M88 19 L106 33 L88 47 V40 H67 L42 65 L26 49 L49 26 H88 Z";
 const BOTTOM = "M32 101 L14 87 L32 73 V80 H53 L78 55 L94 71 L71 94 H32 Z";
@@ -78,5 +79,44 @@ export function SettlarkMark({
         <path className="slm-head slm-head-l" d={HEAD_LEFT} />
       </g>
     </svg>
+  );
+}
+
+/**
+ * The one loading indicator of the app: the animated arrow-S mark plus an optional label.
+ *  - inline: small, sits in buttons/status lines next to text
+ *  - page:   large, centred, for full-page and route loads
+ * Always role="status" (aria-live polite) with aria-label = label.
+ * state lets a directional wait show sending (e.g. paying) or receiving (e.g. waiting for payment).
+ */
+export function Loader({
+  size,
+  label = "Loading",
+  variant = "inline",
+  state = "loading",
+  showLabel,
+  className = "",
+}: {
+  size?: number;
+  label?: string;
+  variant?: "inline" | "page";
+  state?: Extract<MarkState, "loading" | "sending" | "receiving" | "success">;
+  /** Show the label as visible text (default: visible for page, sr-only for inline unless provided). */
+  showLabel?: boolean;
+  className?: string;
+}) {
+  const px = size ?? (variant === "page" ? 72 : 18);
+  const visible = showLabel ?? variant === "page";
+  return (
+    <span
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      data-testid="loader"
+      className={`${variant === "page" ? "sll-page" : "sll"} ${className}`.trim()}
+    >
+      <SettlarkMark size={px} state={state} />
+      <span className={visible ? "sll-text" : "sr-only"} aria-hidden="true">{label}</span>
+    </span>
   );
 }

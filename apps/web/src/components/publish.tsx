@@ -11,6 +11,7 @@ import { OPEN_PAYER, addAevumChain, asAddress, asBytes32 } from "@/lib/address";
 import { errorText } from "@/lib/http";
 import { useAppConfig } from "@/lib/queries";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
+import { Loader } from "./settlark-mark";
 
 export type Publishable = {
   paymentId: string | null;
@@ -154,6 +155,7 @@ export function PublishButton({ item, onDone, label = "Publish on-chain" }: { it
         disabled={!state.ready || phase === "signing" || phase === "mining"}
         onClick={() => void publish(item).then((h) => h && onDone(h))}
       >
+        {phase === "signing" || phase === "mining" ? <Loader size={20} state={phase === "mining" ? "sending" : "loading"} label={phase === "mining" ? "Publishing" : "Confirm in your wallet"} /> : null}
         {phase === "signing" ? "Confirm in your wallet…" : phase === "mining" ? "Publishing…" : label}
       </button>
       {hash ? <a className="break-all font-mono text-xs text-teal underline" href={`https://explorer-test.qday.info/tx/${hash}`} target="_blank" rel="noreferrer">{hash}</a> : null}

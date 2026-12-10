@@ -20,6 +20,7 @@ import { api, errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
 import { useAppConfig } from "@/lib/queries";
 import { knownChainId } from "@/lib/wagmi";
+import { Loader } from "./settlark-mark";
 import {
   formatNative,
   shortAddr,
@@ -112,7 +113,7 @@ function Stat({ label, value, loading }: { label: string; value: bigint; loading
   return (
     <div className="card p-4">
       <p className="text-xs uppercase tracking-[0.14em] text-muted">{label}</p>
-      {loading ? <div className="skeleton mt-2 h-7 w-24" /> : <p className="num mt-1 text-2xl">{formatTokenAmount(value)} <span className="text-sm text-muted">tUSD8</span></p>}
+      {loading ? <div className="mt-2"><Loader size={28} label={`Loading ${label}`} /></div> : <p className="num mt-1 text-2xl">{formatTokenAmount(value)} <span className="text-sm text-muted">tUSD8</span></p>}
     </div>
   );
 }
@@ -235,8 +236,8 @@ export function InvoiceDetail({ id }: { id: string }) {
           ) : null}
           {inv.displayStatus !== "paid" && inv.status === "issued" ? (
             <section className="card grid gap-2 p-4">
-              <h2 className="font-display text-xl">Status</h2>
-              <p className="text-sm text-muted">Marked paid automatically once the payment is final on chain (5 blocks).</p>
+              <h2 className="flex items-center gap-2 font-display text-xl"><Loader size={26} state="receiving" label="Waiting for payment" />Status</h2>
+              <p className="text-sm text-muted">Waiting for payment. Marked paid automatically once the payment is final on chain (5 blocks).</p>
               <button type="button" className="btn btn-danger btn-small" disabled={busy} onClick={() => void cancel()}>Cancel invoice</button>
               {error ? <Alert>{error}</Alert> : null}
             </section>
@@ -597,9 +598,10 @@ export function SettingsPage() {
                 <input id="handle" className="input" value={handle} maxLength={21} autoComplete="off" spellCheck={false} placeholder="your_name" aria-describedby="handle-status" onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/^@/, ""))} />
               </div>
               <p id="handle-status" aria-live="polite" className={`min-h-[1.25rem] text-xs ${check && !check.available && !sameAsMine ? "text-danger" : "text-muted"}`}>
-                {!handle ? "3–20 characters: a–z, 0–9 and _" : !check ? "Checking…" : sameAsMine ? "That’s already yours" : check.available ? `@${check.handle} is available` : check.reason}
+                {!handle ? "3–20 characters: a–z, 0–9 and _" : !check ? <Loader size={16} label="Checking" showLabel /> : sameAsMine ? "That’s already yours" : check.available ? `@${check.handle} is available` : check.reason}
               </p>
               <button type="submit" className="btn btn-primary justify-self-start" disabled={!check?.available || claiming || sameAsMine}>
+                {claiming ? <Loader size={20} label="Confirm in your wallet" /> : null}
                 {claiming ? "Confirm in your wallet…" : check?.available ? `Claim @${check.handle}` : "Claim"}
               </button>
               {claimError ? <Alert>{claimError}</Alert> : null}

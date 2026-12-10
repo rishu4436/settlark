@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { StatusChip, WhoTag } from "./identity";
+import { Loader } from "./settlark-mark";
 import type { WalletInvoice } from "@/lib/wallet-api";
 
 export function day(value: string | null | undefined) {
@@ -10,14 +11,9 @@ export function day(value: string | null | undefined) {
 }
 
 export function ListSkeleton({ rows = 4 }: { rows?: number }) {
-  return (
-    <div role="status" aria-live="polite" className="grid gap-2">
-      <span className="sr-only">Loading</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="skeleton h-16" />
-      ))}
-    </div>
-  );
+  // Kept for callers; shows the brand loader (row count no longer changes the look).
+  void rows;
+  return <Loader variant="page" size={56} label="Loading" />;
 }
 
 export function InvoiceRows({ invoices, box }: { invoices: WalletInvoice[]; box: "sent" | "received" }) {

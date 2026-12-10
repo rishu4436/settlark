@@ -212,7 +212,7 @@ export function WalletSection() {
           <input className="input" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
         </Field>
         {error ? <Alert>{error}</Alert> : null}
-        <Button disabled={!isConnected || wrongChain || !tokenAddress || phase === "awaiting_signature" || phase === "submitted"} onClick={() => void transfer()}>Transfer</Button>
+        <Button disabled={!isConnected || wrongChain || !tokenAddress || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "awaiting_signature" || phase === "submitted"} loadingState="sending" onClick={() => void transfer()}>Transfer</Button>
       </section>
       <section className="card p-4">
         <h2 className="font-display text-2xl">API transactions</h2>
@@ -297,7 +297,7 @@ export function PayrollSection() {
         <textarea className="textarea" value={csv} onChange={(event) => setCsv(event.target.value)} spellCheck={false} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => void run("/api/v1/payroll/preview", { csv }).then((body) => body && setPreview(body as typeof preview))}>Preview</Button>
+        <Button loading={busy} disabled={busy} onClick={() => void run("/api/v1/payroll/preview", { csv }).then((body) => body && setPreview(body as typeof preview))}>Preview</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void run("/api/v1/payroll", { csv }).then((body) => {
           if (!body) return;
           const created = body.batch as { id: string; batchKey?: string; rowsHash?: string; total?: string };

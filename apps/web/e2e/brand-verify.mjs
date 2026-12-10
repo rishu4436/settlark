@@ -1,7 +1,7 @@
 // Brand verification: console errors, 375px overflow, header/sign-in/brand sheet screenshots, and deterministic
 // animation frames (Web Animations API, no timing flake). Usage:
 //   BRAND_URL=https://settlark.vercel.app BRAND_DIR=out node e2e/brand-verify.mjs
-/* global document, window, innerWidth */
+/* global document, innerWidth */
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
@@ -60,7 +60,6 @@ await d.evaluate(() => {
   }
   document.body.append(row);
 });
-const stage = d.locator("#stage");
 await d.setViewportSize({ width: 960, height: 420 });
 const FPS = 25, DUR = 3000, N = (DUR / 1000) * FPS;
 for (let i = 0; i < N; i++) {

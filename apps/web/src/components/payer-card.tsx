@@ -8,7 +8,7 @@ import type { Hex } from "viem";
 import { useAccount, useChainId, useReadContract, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { Wordmark } from "./logo";
-import { SettlarkMark } from "./settlark-mark";
+import { Loader, SettlarkMark } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
 import { Identicon, StatusChip, WhoTag } from "./identity";
 import { InvoiceSlip } from "./invoice-slip";
@@ -75,12 +75,8 @@ export function PayerCard({ token }: { token: string }) {
       </header>
       <main id="content" className="mx-auto grid max-w-lg gap-4 px-4 pb-16">
         {query.isLoading ? (
-          <div className="slip grid gap-4 p-6" role="status" aria-live="polite">
-            <span className="sr-only">Loading invoice</span>
-            <div className="skeleton h-10 w-10 rounded-full" />
-            <div className="skeleton h-12 w-48" />
-            <div className="skeleton h-24" />
-            <div className="skeleton h-12" />
+          <div className="slip p-6">
+            <Loader variant="page" label="Loading invoice" />
           </div>
         ) : query.isError ? (
           <ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} />
@@ -309,7 +305,7 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
         <button type="button" className="btn btn-primary w-full" onClick={() => void fixChain()}>Switch to Aevum testnet</button>
       ) : (
         <button type="button" className="btn btn-primary min-h-[3.25rem] w-full text-lg" disabled={Boolean(blocked) || busy || !tokenAddress} onClick={() => void pay()} data-testid="pay-button">
-          {busy ? "Working…" : `Pay ${formatTokenAmount(amount)} tUSD8`}
+          {busy ? <><Loader size={20} label={step === "confirming" ? "Verifying payment" : "Waiting for wallet"} state="sending" showLabel={false} />{step === "confirming" ? "Verifying…" : "Working…"}</> : `Pay ${formatTokenAmount(amount)} tUSD8`}
         </button>
       )}
       {step === "confirming" ? <button type="button" className="btn btn-ghost btn-small justify-self-center" onClick={() => setPoll((n) => n + 1)}>Check again</button> : null}

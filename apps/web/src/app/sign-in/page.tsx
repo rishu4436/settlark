@@ -14,6 +14,7 @@ import { Alert, Button } from "@/components/ui";
 import { api, errorText } from "@/lib/http";
 import { useAppConfig } from "@/lib/queries";
 import type { Me } from "@/lib/types";
+import { Loader } from "@/components/settlark-mark";
 
 function nextPath(): string {
   if (typeof window === "undefined") return "/app";
@@ -84,7 +85,7 @@ export default function SignInPage() {
         </section>
         <section className="slip grid gap-4 p-6" aria-labelledby="signin-h">
           <div className="flex items-center gap-3">
-            <SettlarkMark size={44} state={busy ? "sending" : isConnected ? "receiving" : "idle"} iterations={isConnected && !busy ? 2 : undefined} />
+            <SettlarkMark size={44} state={busy ? "loading" : isConnected ? "receiving" : "idle"} iterations={isConnected && !busy ? 2 : undefined} />
             <h2 id="signin-h" className="font-display text-3xl">Sign in</h2>
           </div>
           {isConnected && address ? (
@@ -103,6 +104,7 @@ export default function SignInPage() {
             <WalletPicker />
           ) : (
             <Button disabled={busy || wrongChain} aria-busy={busy} onClick={() => void signIn()}>
+              {busy ? <Loader size={20} label={phase === "verifying" ? "Verifying" : "Preparing sign-in"} /> : null}
               {phase === "challenge" ? "Preparing message" : phase === "signing" ? "Confirm in your wallet" : phase === "verifying" ? "Verifying" : "Sign in with wallet"}
             </Button>
           )}

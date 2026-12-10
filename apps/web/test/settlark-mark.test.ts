@@ -23,3 +23,18 @@ describe("SettlarkMark", () => {
     expect(recv).toContain('d="M100 33');
   });
 });
+
+import { Loader } from "../src/components/settlark-mark";
+
+describe("Loader", () => {
+  it("renders a status with the loading state and an accessible label", () => {
+    const html = renderToStaticMarkup(createElement(Loader, { label: "Loading invoices" }));
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-label="Loading invoices"');
+    expect(html).toContain('data-state="loading"');
+  });
+  it("supports directional waits", () => {
+    expect(renderToStaticMarkup(createElement(Loader, { state: "sending" }))).toContain('data-state="sending"');
+    expect(renderToStaticMarkup(createElement(Loader, { variant: "page" }))).toContain("sll-page");
+  });
+});

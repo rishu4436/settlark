@@ -144,7 +144,7 @@ export function OrderFlow() {
           </ul>
           {plan.rejected.length ? <p className="text-muted">Rejected quotes: {plan.rejected.map((r) => `${r.nodeId}: ${r.reason}`).join("; ")}</p> : null}
           <PhaseRail phase={phase} detail={detail} />
-          <Button disabled={!token || phase === "submitted" || phase === "awaiting_signature" || phase === "confirmed"} onClick={() => void fund()}>Approve and fund escrow</Button>
+          <Button disabled={!token || phase === "submitted" || phase === "awaiting_signature" || phase === "confirmed"} loading={phase === "submitted" || phase === "awaiting_signature"} loadingState="sending" onClick={() => void fund()}>Approve and fund escrow</Button>
         </div>
       ) : null}
       {error ? <Alert>{error}</Alert> : null}

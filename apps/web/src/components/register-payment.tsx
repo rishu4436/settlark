@@ -107,7 +107,7 @@ export function RegisterPayment({
       {wrongChain ? <ChainPanel targetChainId={target} /> : null}
       {!isConnected ? <p className="text-sm">Disconnected. Connect the recipient wallet before registering.</p> : null}
       {error ? <Alert>{error}</Alert> : null}
-      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} onClick={() => void register()}>
+      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "submitted" || phase === "awaiting_signature"} onClick={() => void register()}>
         Register payment
       </Button>
     </section>

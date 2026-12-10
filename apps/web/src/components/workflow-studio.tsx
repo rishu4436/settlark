@@ -291,16 +291,16 @@ export function WorkflowsSection() {
           {economics ? <p className="text-sm text-muted">{economics}</p> : null}
           {notice ? <p className="text-sm">{notice}</p> : null}
           {error ? <Alert>{error}</Alert> : null}
-          <Button disabled={busy} onClick={() => void save()}>
+          <Button loading={busy} disabled={busy} onClick={() => void save()}>
             {active ? "Save graph" : "Create workflow"}
           </Button>
-          <Button variant="ghost" disabled={!active || busy} onClick={() => void publish()}>
+          <Button loading={busy} variant="ghost" disabled={!active || busy} onClick={() => void publish()}>
             Publish
           </Button>
           <Field label="Sandbox series" hint="Optional comma-separated numbers. A sandbox run does not move tokens.">
             <input className="input" value={series} onChange={(event) => setSeries(event.target.value)} />
           </Field>
-          <Button variant="ghost" disabled={!active || busy} onClick={() => void runSandbox()}>
+          <Button loading={busy} variant="ghost" disabled={!active || busy} onClick={() => void runSandbox()}>
             Sandbox run
           </Button>
         </form>
@@ -512,7 +512,7 @@ function OrderForm({ workflowId }: { workflowId: string | null }) {
       </fieldset>
       {result ? <p className="text-sm">{result}</p> : null}
       {error ? <Alert>{error}</Alert> : null}
-      <Button disabled={busy || !workflowId} onClick={() => void submit()}>
+      <Button loading={busy} disabled={busy || !workflowId} onClick={() => void submit()}>
         {!workflowId ? "Select a published workflow" : ledger === "sandbox" ? "Create sandbox order" : "Create order"}
       </Button>
     </section>

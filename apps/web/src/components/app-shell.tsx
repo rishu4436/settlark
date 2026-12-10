@@ -7,6 +7,7 @@ import { Activity, FileText, HandCoins, House, Link2, LogOut, Plus, Settings, Us
 import type { ReactNode } from "react";
 import { useDisconnect } from "wagmi";
 import { Wordmark } from "./logo";
+import { Loader } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
 import { Identicon } from "./identity";
 import { api } from "@/lib/http";
@@ -45,11 +46,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (me.isLoading) {
     return (
-      <div className="mx-auto grid max-w-page gap-4 px-4 py-10" role="status" aria-live="polite">
-        <span className="sr-only">Loading your desk</span>
-        <div className="skeleton h-8 w-48" />
-        <div className="skeleton h-40" />
-        <div className="skeleton h-40" />
+      <div className="grid min-h-[70vh] place-content-center">
+        <Loader variant="page" label="Loading your desk" />
       </div>
     );
   }
