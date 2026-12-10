@@ -11,6 +11,7 @@ import { RecipientInput, isResolvedWallet } from "./recipient-input";
 import { ShareRow } from "./share-panel";
 import { WhoTag } from "./identity";
 import { Alert } from "./ui";
+import { PublishButton, WalletFix, usePublish, useWalletReady } from "./publish";
 import { api, errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
 import { draftTotals, safeAmount, safeQuantity, taxBpsOf, type DraftLine } from "@/lib/totals";
@@ -43,7 +44,10 @@ export function CreateInvoice() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<WalletInvoice | null>(null);
+  const [unpublished, setUnpublished] = useState<WalletInvoice | null>(null);
   const resolved = useResolve(openLink ? "" : to);
+  const wallet = useWalletReady(profile.data?.address);
+  const publisher = usePublish();
 
   useEffect(() => {
     if (!profile.data) return;
@@ -73,6 +77,8 @@ export function CreateInvoice() {
   if (taxBps === null || (taxBps ?? 0n) > 5000n) problems.push("Tax must be between 0 and 50%");
   if (!due || Number.isNaN(Date.parse(due)) || due < isoDay(0)) problems.push("Pick a due date from today on");
   if (totals.total <= 0n && parsedLines.every((l) => l.unitPrice !== null)) problems.push("Total must be more than zero");
+  const formValid = problems.length === 0;
+  if (formValid && !wallet.ready) problems.push(!wallet.isConnected ? "Connect your wallet to send" : !wallet.sameWallet ? "Switch to the wallet you signed in with" : "Switch to Aevum testnet");
   const valid = problems.length === 0;
 
   async function submit() {
@@ -97,8 +103,11 @@ export function CreateInvoice() {
           saveContact: !openLink && saveContact,
         }),
       });
-      setSent(body.invoice);
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      // Sending = the creator's wallet publishes the terms to the Checkout contract (one signature, no email code).
+      const tx = await publisher.publish({ ...body.invoice, amount: body.invoice.amount, creator: body.invoice.from.address });
+      if (tx) setSent(body.invoice);
+      else setUnpublished(body.invoice);
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
       void queryClient.invalidateQueries({ queryKey: ["contacts"] });
       window.scrollTo({ top: 0 });
@@ -107,6 +116,18 @@ export function CreateInvoice() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (unpublished && !sent) {
+    return (
+      <section className="mx-auto grid max-w-xl gap-4 py-6" aria-live="polite">
+        <h1 className="font-display text-3xl">Saved, not sent yet</h1>
+        <p className="text-muted">{unpublished.number} is saved. It goes out once your wallet publishes the terms on Aevum. Nothing has moved.</p>
+        {publisher.error ? <Alert>{publisher.error}</Alert> : null}
+        <PublishButton item={{ ...unpublished, creator: unpublished.from.address }} label="Send now" onDone={() => setSent(unpublished)} />
+        <Link href={`/app/invoices/${unpublished.id}`} className="text-sm text-teal">Do it later from the invoice page</Link>
+      </section>
+    );
   }
 
   if (sent) return <SentScreen invoice={sent} onAnother={() => { setSent(null); setLines([{ ...EMPTY_LINE }]); setTo(""); setTouched(false); }} />;
@@ -238,6 +259,7 @@ export function CreateInvoice() {
             </label>
           </Fold>
 
+          {formValid && !wallet.ready ? <WalletFix expected={profile.data?.address} /> : null}
           {touched && problems.length > 0 ? (
             <ul className="grid gap-1 text-sm text-danger" role="alert">
               {problems.map((p) => (
@@ -248,7 +270,7 @@ export function CreateInvoice() {
           {error ? <Alert>{error}</Alert> : null}
           <div className="sticky bottom-[4.2rem] z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-raised p-3 lg:bottom-4">
             <button type="submit" className="btn btn-primary" disabled={!valid || busy} aria-disabled={!valid || busy} aria-describedby="create-why">
-              {busy ? "Sending…" : openLink ? "Create pay link" : "Send invoice"}
+              {publisher.phase === "signing" ? "Confirm in your wallet…" : publisher.phase === "mining" ? "Publishing…" : busy ? "Saving…" : openLink ? "Create pay link" : "Send invoice"}
             </button>
             <span id="create-why" className="text-sm text-muted">
               {valid ? `${formatTokenAmount(totals.total)} tUSD8 · ${openLink ? "anyone with the link" : whoLabel(toWho)}` : problems[0]}
@@ -275,7 +297,7 @@ export function CreateInvoice() {
               dueAt: due ? `${due}T12:00:00` : null,
             }}
           />
-          <p className="mt-3 text-xs text-muted">Payers see the full cost before paying: this total plus the network fee in tQDAY. SETTLARK adds no platform fee to invoices.</p>
+          <p className="mt-3 text-xs text-muted">Sending asks your wallet to publish these terms on Aevum (a small tQDAY network fee). Payers see their full cost before paying: this total plus their network fee. SETTLARK adds no platform fee to invoices.</p>
         </aside>
       </div>
     </>

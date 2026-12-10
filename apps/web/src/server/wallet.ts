@@ -178,6 +178,13 @@ function money(value: unknown, field: string): bigint {
 
 type InvoiceRow = typeof schema.invoices.$inferSelect;
 
+export const PUBLISH_GRACE_SECONDS = 90 * 24 * 60 * 60;
+
+export function publishExpiryOf(dueAt: Date | string | null): string {
+  const due = dueAt ? new Date(dueAt).getTime() : Date.now() + 30 * 86_400_000;
+  return String(Math.floor(due / 1000) + PUBLISH_GRACE_SECONDS);
+}
+
 function view(invoice: InvoiceRow, handles: Record<string, string>) {
   const payee = getAddress(invoice.recipient);
   const payer = invoice.payerAddress ? getAddress(invoice.payerAddress) : null;
@@ -202,6 +209,10 @@ function view(invoice: InvoiceRow, handles: Record<string, string>) {
     to: payer ? { address: payer, handle: handles[payer] ?? null } : null,
     publicPath: `/invoice/${invoice.publicToken}`,
     paymentId: invoice.paymentId,
+    paymentRef: invoice.paymentRef,
+    termsHash: invoice.termsHash,
+    // On-chain expiry used when the creator publishes the terms: due date + grace, so overdue invoices stay payable.
+    publishExpiry: publishExpiryOf(invoice.dueAt),
     acceptedTokens: invoice.acceptedTokens ?? ["tUSD8"],
     senderName: invoice.senderName,
   };

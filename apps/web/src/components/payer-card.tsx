@@ -13,6 +13,7 @@ import { Identicon, StatusChip, WhoTag } from "./identity";
 import { InvoiceSlip } from "./invoice-slip";
 import { Receipt } from "./receipt";
 import { WalletPicker } from "./wallet-picker";
+import { useOnchainInvoice } from "./publish";
 import { Alert, ErrorState } from "./ui";
 import { addAevumChain, asAddress, asBytes32 } from "@/lib/address";
 import { api, errorText, isPaymentConfirmed, type ConfirmBody } from "@/lib/http";
@@ -181,6 +182,7 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
   const checkout = asAddress(data.checkout);
   const onchainToken = useReadContract({ address: checkout ?? undefined, abi: checkoutAbi, functionName: "token", query: { enabled: Boolean(checkout) } });
   const fee = useFeeEstimate(inv.amount, address ?? null);
+  const onchain = useOnchainInvoice(inv.paymentId);
   const [step, setStep] = useState<Step>("idle");
   const [txHash, setTxHash] = useState<Hex | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,7 +262,15 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
     }
   }
 
-  const blocked = !checkout ? "Payments are not enabled on this deployment" : onchainToken.isError ? "Could not read the Checkout contract" : !payment || !terms ? "This invoice has not been issued yet" : null;
+  const blocked = !checkout
+    ? "Payments are not enabled on this deployment"
+    : onchainToken.isError
+      ? "Could not read the Checkout contract"
+      : !payment || !terms
+        ? "This invoice has not been issued yet"
+        : onchain.registered === false
+          ? "The sender hasn’t published this invoice on-chain yet. This page updates by itself once they do."
+          : null;
   const busy = step === "approve" || step === "approving" || step === "pay" || step === "paying" || step === "confirming";
   const networkFee = fee.data?.networkFeeWei ? `${formatNative(fee.data.networkFeeWei)} tQDAY` : fee.isLoading ? "estimating…" : "unavailable";
 

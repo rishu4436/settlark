@@ -14,6 +14,7 @@ import { InvoiceSlip } from "./invoice-slip";
 import { Receipt } from "./receipt";
 import { RecipientInput, isResolvedWallet } from "./recipient-input";
 import { ShareRow } from "./share-panel";
+import { PublishButton, useOnchainInvoice } from "./publish";
 import { Alert, EmptyState, ErrorState } from "./ui";
 import { api, errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
@@ -166,6 +167,7 @@ export function InvoiceDetail({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<{ invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const onchain = useOnchainInvoice(data?.invoice.paymentId);
   const load = useMemo(() => () => api<{ invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[] }>(`/api/v1/invoices/detail/${id}`).then(setData).catch((e) => setLoadError(errorText(e))), [id]);
   useEffect(() => {
     void load();
@@ -224,6 +226,13 @@ export function InvoiceDetail({ id }: { id: string }) {
             <ShareRow url={url} text={`Invoice ${inv.number} for ${inv.amountDisplay} tUSD8 on SETTLARK.`} />
             <Link href={inv.publicPath} className="btn btn-ghost btn-small">Open payer view</Link>
           </section>
+          {inv.status === "issued" && onchain.registered === false ? (
+            <section className="card grid gap-2 border-amber p-4">
+              <h2 className="font-display text-xl">Not sent yet</h2>
+              <p className="text-sm text-muted">Your wallet hasn’t published these terms on Aevum, so it can’t be paid yet.</p>
+              <PublishButton item={{ ...inv, creator: inv.from.address }} label="Send now" onDone={() => void onchain.refetch()} />
+            </section>
+          ) : null}
           {inv.displayStatus !== "paid" && inv.status === "issued" ? (
             <section className="card grid gap-2 p-4">
               <h2 className="font-display text-xl">Status</h2>

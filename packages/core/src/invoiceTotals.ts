@@ -44,7 +44,7 @@ export type PayerFeeQuote = {
   steps: number; // wallet signatures needed
 };
 
-export const GAS_APPROVE = 46_000n;
+export const GAS_APPROVE = 60_000n; // tUSD8 approve measured on Aevum: 55,568 gas
 export const GAS_CHECKOUT_PAY = 150_000n; // forge gas report max for pay() was 142,885 (cold storage)
 export const GAS_BUFFER_BPS = 12_000n; // +20%
 

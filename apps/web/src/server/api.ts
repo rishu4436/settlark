@@ -36,7 +36,7 @@ import { getDb, schema } from "@settlark/db";
 import { randomToken, sha256, signValue, safeEqual } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { handleRest } from "./rest";
-import { handlesFor, handleWallet } from "./wallet";
+import { handlesFor, handleWallet, publishExpiryOf } from "./wallet";
 import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
 import { orgFor } from "./authz";
@@ -427,7 +427,10 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
         chainId: invoice.chainId,
         memo: invoice.memo,
         paymentId: invoice.paymentId,
+        paymentRef: invoice.paymentRef,
         termsHash: invoice.termsHash,
+        publishExpiry: publishExpiryOf(invoice.dueAt),
+        creatorAddress: invoice.creatorAddress,
         dueAt: invoice.dueAt,
         txHash: invoice.txHash,
         paidAt: invoice.paidAt,

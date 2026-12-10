@@ -29,6 +29,9 @@ export type WalletInvoice = {
   to: Who | null;
   publicPath: string;
   paymentId: string | null;
+  paymentRef: string | null;
+  termsHash: string | null;
+  publishExpiry: string;
   acceptedTokens: string[];
   senderName: string | null;
 };

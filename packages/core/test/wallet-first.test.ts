@@ -97,8 +97,8 @@ describe("invoice and payer fee totals", () => {
     const withApprove = payerFeeQuote({ amount: 50_000n, gasPriceWei: 1_000_000_000n, needsApproval: true });
     expect(withApprove.tokenTotal).toBe(50_000n);
     expect(withApprove.platformFee).toBe(0n);
-    expect(withApprove.gasUnits).toBe(235_200n); // (46,000 + 150,000) * 1.2
-    expect(withApprove.networkFeeWei).toBe(235_200n * 1_000_000_000n);
+    expect(withApprove.gasUnits).toBe(252_000n); // (60,000 + 150,000) * 1.2
+    expect(withApprove.networkFeeWei).toBe(252_000n * 1_000_000_000n);
     expect(withApprove.steps).toBe(2);
     const noApprove = payerFeeQuote({ amount: 50_000n, platformFee: 500n, gasPriceWei: 2n, needsApproval: false });
     expect(noApprove.tokenTotal).toBe(50_500n);
