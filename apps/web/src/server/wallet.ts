@@ -2,11 +2,12 @@
  * Wallet-first identity and invoicing: usernames per wallet address, contacts, account defaults, and invoices that are
  * sent to an @username or 0x address and settled through the existing Checkout contract.
  */
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { erc20Abi, getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import {
   canonicalJson,
-  claimMessageFresh,
+  claimMessageValid,
+  identityLevel,
   defaultDueDate,
   formatTokenAmount,
   handleChangeAllowed,
@@ -22,13 +23,15 @@ import {
   sha256Hex,
   validateHandle,
 } from "@settlark/core";
-import { explorerTx, paymentIdOf, publicClientFor, refOf, TUSD8_ADDRESS } from "@settlark/chain";
+import { checkoutAbi, explorerTx, paymentIdOf, publicClientFor, refOf, TUSD8_ADDRESS } from "@settlark/chain";
 import { getDb, schema } from "@settlark/db";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { requireCsrf, requireUser, readSession } from "./session";
 import { requireContract, termsHashOf } from "./onchain";
 import { rateLimit } from "./rateLimit";
 import { randomToken } from "./crypto";
+import { randomBytes } from "node:crypto";
+import { boundPayer, cancelDraft, checkoutClient, markCancelling, markPublishing, OPEN_PAYER, syncInvoice } from "./invoice-lifecycle";
 import { requestedOrg } from "./authz";
 import { can, isRole } from "@settlark/core";
 
@@ -54,6 +57,19 @@ export async function sessionWallet(userId: string): Promise<Address> {
     .orderBy(desc(schema.wallets.isPrimary), schema.wallets.verifiedAt);
   if (!rows[0]) throw new HttpError("Connect a wallet to continue", 409, "no_wallet");
   return getAddress(rows[0].address);
+}
+
+/** Wallet-ownership vs business verification per address, for "@name · wallet verified" style labels. */
+export async function identitiesFor(addresses: (string | null | undefined)[]): Promise<Record<string, ReturnType<typeof identityLevel>>> {
+  const list = [...new Set(addresses.filter((a): a is string => !!a && isAddress(a)).map((a) => getAddress(a)))];
+  if (list.length === 0) return {};
+  const rows = await db().select().from(schema.usernames).where(inArray(schema.usernames.address, list));
+  return Object.fromEntries(rows.map((r) => [r.address, identityLevel(r)]));
+}
+
+export function appOrigin(): { domain: string; uri: string } {
+  const url = new URL(process.env.APP_ORIGIN ?? "http://localhost:3000");
+  return { domain: url.host, uri: url.origin };
 }
 
 export async function handlesFor(addresses: (string | null | undefined)[]): Promise<Record<string, string>> {
@@ -83,7 +99,7 @@ export async function resolveRecipient(raw: string): Promise<Resolved> {
   return { kind: "username", address: getAddress(row.address), handle: row.handle };
 }
 
-async function claimHandle(address: Address, rawHandle: string, userId: string | null) {
+async function claimHandle(address: Address, rawHandle: string, userId: string | null, proof: "signature" | "session") {
   const check = validateHandle(rawHandle);
   if (!check.ok) throw new HttpError(check.reason, 400, "invalid_handle");
   const handle = check.handle;
@@ -107,7 +123,7 @@ async function claimHandle(address: Address, rawHandle: string, userId: string |
         .onConflictDoUpdate({ target: schema.usernameReleases.handle, set: { previousAddress: address, holdUntil: new Date(now + HANDLE_RELEASE_HOLD_MS) } });
       const updated = await tx
         .update(schema.usernames)
-        .set({ handle, changedAt: new Date(now) })
+        .set({ handle, changedAt: new Date(now), proof })
         .where(and(eq(schema.usernames.address, address), eq(schema.usernames.handle, current.handle)))
         .returning()
         .catch(() => []);
@@ -116,7 +132,7 @@ async function claimHandle(address: Address, rawHandle: string, userId: string |
     }
     const inserted = await tx
       .insert(schema.usernames)
-      .values({ address, handle, userId, claimedAt: new Date(now) })
+      .values({ address, handle, userId, claimedAt: new Date(now), proof })
       .onConflictDoNothing()
       .returning();
     if (inserted.length !== 1) throw new HttpError("That username is taken", 409, "taken");
@@ -135,6 +151,13 @@ async function profileOf(address: Address) {
     changedAt: name?.changedAt ?? null,
     nextChangeAt: last ? new Date(Math.max(Date.now(), last.getTime() + HANDLE_CHANGE_COOLDOWN_MS)).toISOString() : null,
     canChangeNow: last ? handleChangeAllowed(last, Date.now()).ok : true,
+    identity: {
+      level: identityLevel(name ?? null),
+      walletProof: name?.proof ?? null,
+      businessVerifiedAt: name?.businessVerifiedAt ?? null,
+      businessName: name?.businessName ?? null,
+      note: "Your @name proves you control this wallet. It does not verify a real-world business; business review is not available yet.",
+    },
     prefs: {
       acceptedTokens: prefs?.acceptedTokens ?? ["tUSD8"],
       defaultNote: prefs?.defaultNote ?? DEFAULT_NOTE,
@@ -188,11 +211,12 @@ export function publishExpiryOf(dueAt: Date | string | null): string {
 function view(invoice: InvoiceRow, handles: Record<string, string>) {
   const payee = getAddress(invoice.recipient);
   const payer = invoice.payerAddress ? getAddress(invoice.payerAddress) : null;
+  const paidBy = invoice.paidByAddress ? getAddress(invoice.paidByAddress) : null;
   return {
     id: invoice.id,
     number: invoice.number,
     status: invoice.status,
-    displayStatus: invoiceDisplayStatus(invoice.status, invoice.dueAt, Date.now()),
+    displayStatus: invoiceDisplayStatus(invoice.status, invoice.dueAt, Date.now(), { paymentPending: Boolean(invoice.pendingPayTxHash) }),
     amount: invoice.amount,
     amountDisplay: formatTokenAmount(BigInt(invoice.amount)),
     subtotal: invoice.subtotal ?? invoice.amount,
@@ -205,22 +229,61 @@ function view(invoice: InvoiceRow, handles: Record<string, string>) {
     paidAt: invoice.paidAt,
     txHash: invoice.txHash,
     explorer: invoice.txHash ? explorerTx(invoice.chainId, invoice.txHash as Hex) : null,
+    /** The merchant (payee). */
     from: { address: payee, handle: handles[payee] ?? null },
+    /** The intended payer named on the invoice (null for open pay links). */
     to: payer ? { address: payer, handle: handles[payer] ?? null } : null,
+    /** The wallet that actually paid, from the canonical Paid event (null until paid). */
+    paidBy: paidBy ? { address: paidBy, handle: handles[paidBy] ?? null } : null,
+    /** The payer wallet bound on chain: only it can pay. null = anyone with the link. */
+    restrictedTo: invoice.expectedPayer ? getAddress(invoice.expectedPayer) : null,
+    expectedPayer: boundPayer(invoice),
+    detailsPublic: invoice.detailsPublic,
     publicPath: `/invoice/${invoice.publicToken}`,
     paymentId: invoice.paymentId,
     paymentRef: invoice.paymentRef,
     termsHash: invoice.termsHash,
     // On-chain expiry used when the creator publishes the terms: due date + grace, so overdue invoices stay payable.
     publishExpiry: publishExpiryOf(invoice.dueAt),
+    publishTxHash: invoice.publishTxHash,
+    cancelTxHash: invoice.cancelTxHash,
+    pendingPayTxHash: invoice.pendingPayTxHash,
+    lastSyncError: invoice.lastSyncError,
     acceptedTokens: invoice.acceptedTokens ?? ["tUSD8"],
     senderName: invoice.senderName,
   };
 }
 
 async function views(rows: InvoiceRow[]) {
-  const handles = await handlesFor(rows.flatMap((r) => [r.recipient, r.payerAddress]));
+  const handles = await handlesFor(rows.flatMap((r) => [r.recipient, r.payerAddress, r.paidByAddress]));
   return rows.map((r) => view(r, handles));
+}
+
+/** Rows the payer may see: only invoices that actually reached the chain (issued at some point). */
+const visibleToPayer = or(
+  eq(schema.invoices.status, "issued"),
+  eq(schema.invoices.status, "cancelling"),
+  eq(schema.invoices.status, "paid"),
+  and(eq(schema.invoices.status, "cancelled"), isNotNull(schema.invoices.issuedAt)),
+);
+
+async function ownInvoice(id: string, me: Address, role: "creator" | "party"): Promise<InvoiceRow> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError("Invoice not found", 404, "not_found");
+  const [row] = await db().select().from(schema.invoices).where(eq(schema.invoices.id, id)).limit(1);
+  const isCreator = row?.creatorAddress === me;
+  const isParty = isCreator || row?.payerAddress === me || row?.paidByAddress === me;
+  if (!row || (role === "creator" ? !isCreator : !isParty)) throw new HttpError("Invoice not found", 404, "not_found");
+  return row;
+}
+
+export function onchainView(chain: { registered: boolean; expectedPayer: string; paid: boolean; cancelled: boolean; payer: string; expiry: bigint }) {
+  return { registered: chain.registered, restrictedTo: chain.expectedPayer === OPEN_PAYER ? null : chain.expectedPayer, paid: chain.paid, cancelled: chain.cancelled, paidBy: chain.paid ? chain.payer : null, expiry: chain.expiry.toString() };
+}
+
+function txHashField(body: Record<string, unknown>): Hex {
+  const value = typeof body.txHash === "string" ? body.txHash : "";
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value)) throw new HttpError("Invalid transaction hash");
+  return value as Hex;
 }
 
 export async function handleWallet(request: Request, path: string[], method: string, route: string): Promise<Response | null> {
@@ -251,31 +314,51 @@ export async function handleWallet(request: Request, path: string[], method: str
   }
 
   if (method === "GET" && route === "usernames/claim-message") {
+    // One-time, domain-bound claim challenge (EIP-4361 layout): the nonce is stored and consumed by the first claim.
+    await rateLimit(request, "auth.challenge");
     const params = new URL(request.url).searchParams;
     const check = validateHandle(params.get("handle") ?? "");
     if (!check.ok) throw new HttpError(check.reason, 400, "invalid_handle");
     const address = params.get("address") ?? "";
     if (!isAddress(address)) throw new HttpError("Invalid address");
-    return json({ message: handleClaimMessage({ handle: check.handle, address: getAddress(address), chainId: chainId(), issuedAt: new Date().toISOString() }) });
+    const { domain, uri } = appOrigin();
+    const nonce = randomBytes(16).toString("hex");
+    const issued = new Date();
+    const expires = new Date(issued.getTime() + 10 * 60 * 1000);
+    const message = handleClaimMessage({ domain, uri, handle: check.handle, address: getAddress(address), chainId: chainId(), nonce, issuedAt: issued.toISOString(), expirationTime: expires.toISOString() });
+    await db().insert(schema.usernameClaimNonces).values({ nonce, address: getAddress(address), handle: check.handle, domain, chainId: chainId(), message, expiresAt: expires });
+    return json({ message, nonce, expiresAt: expires.toISOString() });
   }
 
   if (method === "POST" && route === "usernames/claim") {
     await rateLimit(request, "auth.verify");
     const body = await readJson(request);
-    // Proof of ownership: an EIP-191 signature over the canonical claim message, or the signed-in session's wallet.
+    // Proof of ownership: an EIP-191 signature over a server-issued, single-use, domain-bound claim message, or the
+    // signed-in session's wallet (itself proven by a single-use SIWE challenge).
     if (typeof body.signature === "string" && typeof body.message === "string") {
       const fields = parseHandleClaimMessage(body.message);
-      if (!fields) throw new HttpError("Claim message is malformed", 400, "malformed");
-      const fresh = claimMessageFresh(fields, Date.now(), chainId());
-      if (!fresh.ok) throw new HttpError(fresh.reason, 401, "stale");
-      const valid = await verifyMessage({ address: fields.address, message: body.message, signature: body.signature as Hex }).catch(() => false);
-      if (!valid) throw new HttpError("Signature does not match the wallet", 401, "signature");
+      if (!fields) throw new HttpError("Claim message is malformed or outdated; request a new one", 400, "malformed");
+      const valid = claimMessageValid(fields, Date.now(), { chainId: chainId(), ...appOrigin() });
+      if (!valid.ok) throw new HttpError(valid.reason, 401, "stale");
+      const [issued] = await db().select().from(schema.usernameClaimNonces).where(eq(schema.usernameClaimNonces.nonce, fields.nonce)).limit(1);
+      if (!issued || issued.message !== body.message) throw new HttpError("This claim was not issued by SETTLARK; request a new one", 401, "nonce");
+      if (issued.consumedAt) throw new HttpError("This signed claim was already used; sign a new one", 401, "replay");
+      if (issued.expiresAt.getTime() <= Date.now()) throw new HttpError("Claim message expired; sign again", 401, "stale");
+      const signed = await verifyMessage({ address: fields.address, message: body.message, signature: body.signature as Hex }).catch(() => false);
+      if (!signed) throw new HttpError("Signature does not match the wallet", 401, "signature");
+      // Atomic single use: only the request that flips consumed_at from NULL proceeds (concurrent replays lose).
+      const consumed = await db()
+        .update(schema.usernameClaimNonces)
+        .set({ consumedAt: new Date() })
+        .where(and(eq(schema.usernameClaimNonces.nonce, fields.nonce), isNull(schema.usernameClaimNonces.consumedAt), gt(schema.usernameClaimNonces.expiresAt, new Date())))
+        .returning({ nonce: schema.usernameClaimNonces.nonce });
+      if (consumed.length !== 1) throw new HttpError("This signed claim was already used; sign a new one", 401, "replay");
       const session = await readSession(request);
-      return json(await claimHandle(fields.address, fields.handle, session?.userId ?? null));
+      return json(await claimHandle(fields.address, fields.handle, session?.userId ?? null, "signature"));
     }
     const session = await requireCsrf(request);
     const address = await sessionWallet(session.userId);
-    return json(await claimHandle(address, textField(body, "handle", 64), session.userId));
+    return json(await claimHandle(address, textField(body, "handle", 64), session.userId, "session"));
   }
 
   // ---- Profile & defaults -------------------------------------------------------------------------------------------
@@ -400,72 +483,145 @@ export async function handleWallet(request: Request, path: string[], method: str
     const senderName = optionalText(body, "senderName", 120);
     const senderDetails = optionalText(body, "senderDetails", 500);
 
+    // Idempotency: one invoice per (creator wallet, client key). A retried request returns the first result.
+    const idempotencyKey = typeof body.idempotencyKey === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(body.idempotencyKey) ? body.idempotencyKey : null;
+    if (!idempotencyKey) throw new HttpError("idempotencyKey is required (8-80 chars of A-Z a-z 0-9 _ -)", 400, "idempotency");
+    const [existing] = await db().select().from(schema.invoices).where(and(eq(schema.invoices.creatorAddress, creator), eq(schema.invoices.idempotencyKey, idempotencyKey))).limit(1);
+    if (existing) {
+      const [v] = await views([existing]);
+      return json({ invoice: v, replayed: true, totals: Object.fromEntries(Object.entries(totals).map(([k, x]) => [k, x.toString()])) });
+    }
+    // Recipient-specific invoices are bound to the payer wallet ON CHAIN (Checkout.create expectedPayer) and keep their
+    // details private by default; open pay links are payable by anyone and are deliberately shareable.
+    const restricted = payer !== null && body.openLink !== true;
+    const detailsPublic = restricted ? body.detailsPublic === true : true;
+
     const contract = requireContract("checkout");
     const orgId = await workspaceFor(request, session, creator);
     const number = `SL-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${randomToken(3).toUpperCase().replace(/[^A-Z0-9]/g, "X")}`;
-    const [draft] = await db().insert(schema.invoices).values({
-      orgId,
-      number,
-      publicToken: randomToken(16),
-      amount: totals.total.toString(),
-      subtotal: totals.subtotal.toString(),
-      discount: totals.discount.toString(),
-      taxBps: Number(taxBps),
-      recipient: creator,
-      creatorAddress: creator,
-      payerAddress: payer,
-      chainId: contract.chainId,
-      memo: note,
-      dueAt: due,
-      acceptedTokens: tokens,
-      senderName,
-      senderDetails,
-      status: "draft",
-    }).returning();
-    await db().insert(schema.invoiceLines).values(lines.map((l) => ({ invoiceId: draft!.id, description: l.description, quantity: l.quantity.toString(), unitPrice: l.unitPrice.toString() })));
-    const reference = `${draft!.id}:v${draft!.version}`;
-    const paymentRef = refOf("invoice", reference);
-    const paymentId = paymentIdOf(contract.chainId, contract.address, creator, paymentRef);
-    const termsHash = termsHashOf("invoice", {
-      chainId: contract.chainId,
-      contract: contract.address,
-      merchant: creator,
-      amount: totals.total,
-      reference,
-      detailsHash: sha256Hex(canonicalJson({
-        memo: note,
-        number,
-        payer,
-        dueAt: due.toISOString(),
-        discount: totals.discount.toString(),
-        taxBps: taxBps.toString(),
-        lines: lines.map((l) => ({ d: l.description, q: l.quantity.toString(), u: l.unitPrice.toString() })).sort((a, b) => (a.d < b.d ? -1 : 1)),
-      })),
-    });
-    const [issued] = await db().update(schema.invoices).set({ status: "issued", issuedAt: new Date(), paymentId, paymentRef, termsHash }).where(eq(schema.invoices.id, draft!.id)).returning();
+    let created: InvoiceRow;
+    try {
+      created = await db().transaction(async (tx) => {
+        const [draft] = await tx.insert(schema.invoices).values({
+          orgId,
+          number,
+          // 128-bit random, URL-safe: the public link cannot be guessed or enumerated.
+          publicToken: randomToken(16),
+          amount: totals.total.toString(),
+          subtotal: totals.subtotal.toString(),
+          discount: totals.discount.toString(),
+          taxBps: Number(taxBps),
+          recipient: creator,
+          creatorAddress: creator,
+          payerAddress: payer,
+          expectedPayer: restricted ? payer : null,
+          detailsPublic,
+          idempotencyKey,
+          chainId: contract.chainId,
+          memo: note,
+          dueAt: due,
+          acceptedTokens: tokens,
+          senderName,
+          senderDetails,
+          status: "draft",
+        }).returning();
+        await tx.insert(schema.invoiceLines).values(lines.map((l) => ({ invoiceId: draft!.id, description: l.description, quantity: l.quantity.toString(), unitPrice: l.unitPrice.toString() })));
+        const reference = `${draft!.id}:v${draft!.version}`;
+        const paymentRef = refOf("invoice", reference);
+        const paymentId = paymentIdOf(contract.chainId, contract.address, creator, paymentRef);
+        const termsHash = termsHashOf("invoice", {
+          chainId: contract.chainId,
+          contract: contract.address,
+          merchant: creator,
+          amount: totals.total,
+          reference,
+          detailsHash: sha256Hex(canonicalJson({
+            memo: note,
+            number,
+            payer,
+            dueAt: due.toISOString(),
+            discount: totals.discount.toString(),
+            taxBps: taxBps.toString(),
+            lines: lines.map((l) => ({ d: l.description, q: l.quantity.toString(), u: l.unitPrice.toString() })).sort((a, b) => (a.d < b.d ? -1 : 1)),
+          })),
+        });
+        // Still a DRAFT: it becomes "issued" (visible to the payer) only after the creator's wallet publishes these
+        // exact terms and SETTLARK reads them back from the Checkout contract.
+        const [withTerms] = await tx.update(schema.invoices).set({ paymentId, paymentRef, termsHash }).where(eq(schema.invoices.id, draft!.id)).returning();
+        return withTerms!;
+      });
+    } catch (error) {
+      // A concurrent retry with the same key lost the unique-index race: return the winner.
+      const [winner] = await db().select().from(schema.invoices).where(and(eq(schema.invoices.creatorAddress, creator), eq(schema.invoices.idempotencyKey, idempotencyKey))).limit(1);
+      if (!winner) throw error;
+      created = winner;
+    }
     if (payer && body.saveContact === true) {
       await db().insert(schema.contacts).values({ ownerAddress: creator, address: payer, label: "" }).onConflictDoNothing();
     }
-    const [v] = await views([issued!]);
+    const [v] = await views([created]);
     return json({ invoice: v, totals: Object.fromEntries(Object.entries(totals).map(([k, x]) => [k, x.toString()])) });
+  }
+
+  // ---- Lifecycle: publish, cancel, sync (all verified against the Checkout contract) ----------------------------------
+  if (method === "POST" && path[0] === "invoices" && path[1] && path[2] === "publishing" && path.length === 3) {
+    const session = await requireCsrf(request);
+    const me = await sessionWallet(session.userId);
+    const row = await ownInvoice(path[1], me, "creator");
+    const next = await markPublishing(row, txHashField(await readJson(request)));
+    const [v] = await views([next]);
+    return json({ invoice: v });
+  }
+
+  if (method === "POST" && path[0] === "invoices" && path[1] && path[2] === "cancelling" && path.length === 3) {
+    const session = await requireCsrf(request);
+    const me = await sessionWallet(session.userId);
+    const row = await ownInvoice(path[1], me, "creator");
+    const next = await markCancelling(row, txHashField(await readJson(request)));
+    const [v] = await views([next]);
+    return json({ invoice: v });
+  }
+
+  if (method === "POST" && path[0] === "invoices" && path[1] && path[2] === "sync" && path.length === 3) {
+    await rateLimit(request, "public.read");
+    const session = await requireCsrf(request);
+    const me = await sessionWallet(session.userId);
+    const row = await ownInvoice(path[1], me, "party");
+    const result = await syncInvoice(row, publishExpiryOf(row.dueAt));
+    const [v] = await views([result.invoice]);
+    return json({ invoice: v, changed: result.changed, note: result.note ?? null, onchain: result.onchain ? onchainView(result.onchain) : null });
   }
 
   if (method === "GET" && (route === "invoices/sent" || route === "invoices/received")) {
     const session = await requireUser(request);
     const me = await sessionWallet(session.userId);
-    const column = route === "invoices/sent" ? schema.invoices.creatorAddress : schema.invoices.payerAddress;
-    const rows = await db().select().from(schema.invoices).where(and(eq(column, me), or(eq(schema.invoices.status, "issued"), eq(schema.invoices.status, "paid"), eq(schema.invoices.status, "cancelled")))).orderBy(desc(schema.invoices.createdAt)).limit(200);
+    // Sent: everything I created, including drafts still awaiting my signature. Received: only invoices that reached
+    // the chain, so a draft the sender never published never shows up as a bill.
+    const where = route === "invoices/sent" ? eq(schema.invoices.creatorAddress, me) : and(eq(schema.invoices.payerAddress, me), visibleToPayer);
+    const rows = await db().select().from(schema.invoices).where(where).orderBy(desc(schema.invoices.createdAt)).limit(200);
     return json({ invoices: await views(rows), me });
   }
 
   if (method === "GET" && route === "activity") {
     const session = await requireUser(request);
     const me = await sessionWallet(session.userId);
-    const rows = await db().select().from(schema.invoices).where(or(eq(schema.invoices.creatorAddress, me), eq(schema.invoices.payerAddress, me))).orderBy(desc(schema.invoices.createdAt)).limit(100);
+    const rows = await db()
+      .select()
+      .from(schema.invoices)
+      .where(or(eq(schema.invoices.creatorAddress, me), and(eq(schema.invoices.payerAddress, me), visibleToPayer), eq(schema.invoices.paidByAddress, me)))
+      .orderBy(desc(schema.invoices.createdAt))
+      .limit(100);
     const items = (await views(rows)).flatMap((inv) => {
       const direction = inv.from.address === me ? "out" : "in";
-      const events = [{ id: `${inv.id}:sent`, kind: direction === "out" ? "invoice_sent" : "invoice_received", at: inv.issuedAt ?? inv.createdAt, invoice: inv }];
-      if (inv.paidAt) events.push({ id: `${inv.id}:paid`, kind: direction === "out" ? "payment_received" : "payment_sent", at: inv.paidAt, invoice: inv });
+      const events: { id: string; kind: string; at: unknown; invoice: typeof inv }[] = [];
+      if (direction === "out" || inv.to?.address === me) {
+        events.push({ id: `${inv.id}:sent`, kind: direction === "out" ? (inv.status === "draft" || inv.status === "publishing" ? "invoice_draft" : "invoice_sent") : "invoice_received", at: inv.issuedAt ?? inv.createdAt, invoice: inv });
+      }
+      // Attribution: "payment sent" only for the wallet that actually paid; the merchant sees "payment received".
+      if (inv.paidAt && (direction === "out" || inv.paidBy?.address === me)) {
+        events.push({ id: `${inv.id}:paid`, kind: direction === "out" ? "payment_received" : "payment_sent", at: inv.paidAt, invoice: inv });
+      }
+      if (inv.status === "cancelled" && direction === "out") events.push({ id: `${inv.id}:cancelled`, kind: "invoice_cancelled", at: inv.issuedAt ?? inv.createdAt, invoice: inv });
       return events;
     });
     items.sort((a, b) => new Date(b.at as Date).getTime() - new Date(a.at as Date).getTime());
@@ -475,19 +631,42 @@ export async function handleWallet(request: Request, path: string[], method: str
   if (method === "GET" && path[0] === "invoices" && path[1] === "detail" && path[2]) {
     const session = await requireUser(request);
     const me = await sessionWallet(session.userId);
-    const [row] = await db().select().from(schema.invoices).where(eq(schema.invoices.id, path[2])).limit(1);
-    if (!row || (row.creatorAddress !== me && row.payerAddress !== me)) throw new HttpError("Invoice not found", 404, "not_found");
+    let row = await ownInvoice(path[2], me, "party");
+    // A payer only sees invoices that reached the chain.
+    if (row.creatorAddress !== me && !["issued", "cancelling", "paid"].includes(row.status) && !(row.status === "cancelled" && row.issuedAt)) {
+      throw new HttpError("Invoice not found", 404, "not_found");
+    }
+    // Self-healing: an in-flight publish/cancel/payment is reconciled with the chain on every view.
+    if (row.status === "publishing" || row.status === "cancelling" || row.pendingPayTxHash) {
+      row = (await syncInvoice(row, publishExpiryOf(row.dueAt)).catch(() => ({ invoice: row }))).invoice;
+    }
     const lines = await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, row.id));
     const [v] = await views([row]);
-    return json({ invoice: v, lines });
+    const viewer = row.creatorAddress === me ? "merchant" : row.paidByAddress === me ? "payer" : "billed";
+    return json({ invoice: v, lines, me, viewer });
   }
 
   if (method === "POST" && path[0] === "invoices" && path[1] === "void" && path[2]) {
+    // Cancelling is never DB-only for an invoice that exists on chain. A draft that never reached the chain is
+    // discarded here; a published invoice must be cancelled by the creator's wallet (Checkout.cancel), then synced.
     const session = await requireCsrf(request);
     const me = await sessionWallet(session.userId);
-    const updated = await db().update(schema.invoices).set({ status: "cancelled" }).where(and(eq(schema.invoices.id, path[2]), eq(schema.invoices.creatorAddress, me), eq(schema.invoices.status, "issued"))).returning();
-    if (updated.length !== 1) throw new HttpError("Only an unpaid invoice you sent can be cancelled", 409, "state");
-    return json({ status: "cancelled" });
+    let row = await ownInvoice(path[2], me, "creator");
+    if (row.status === "draft" || row.status === "publishing" || row.status === "issued") row = (await syncInvoice(row, publishExpiryOf(row.dueAt))).invoice;
+    if (row.status === "draft") {
+      const next = await cancelDraft(row);
+      return json({ status: next.status, onchain: false });
+    }
+    if (row.status === "issued" || row.status === "cancelling") {
+      const { checkout, chainId: cid } = checkoutClient();
+      throw new HttpError("This invoice is live on chain. Cancel it with your wallet (Checkout.cancel), then SETTLARK confirms it.", 409, "onchain_cancel_required", {
+        paymentId: row.paymentId,
+        checkout,
+        chainId: cid,
+        function: "cancel(bytes32)",
+      });
+    }
+    throw new HttpError(row.status === "paid" ? "A paid invoice cannot be cancelled" : row.status === "publishing" ? "Wait until the invoice finishes publishing" : "Invoice is already cancelled", 409, "state");
   }
 
   // ---- Fees ---------------------------------------------------------------------------------------------------------
@@ -497,23 +676,33 @@ export async function handleWallet(request: Request, path: string[], method: str
     const amount = BigInt(/^\d{1,30}$/.test(params.get("amount") ?? "") ? params.get("amount")! : "0");
     if (amount <= 0n) throw new HttpError("amount (base units) is required");
     const payer = params.get("payer");
+    const paymentId = params.get("paymentId");
+    const merchant = params.get("merchant");
+    const termsHash = params.get("termsHash");
     let gasPriceWei: bigint | null = null;
     let needsApproval = true;
+    let simulatedGas: bigint | null = null;
     let source = "unavailable";
     try {
       const client = publicClientFor(chainId(), process.env.RPC_URL);
       gasPriceWei = await client.getGasPrice();
       source = "rpc";
-      const checkout = process.env.NEXT_PUBLIC_CHECKOUT_ADDRESS;
+      const checkout = process.env.CHECKOUT_ADDRESS || process.env.NEXT_PUBLIC_CHECKOUT_ADDRESS;
       if (payer && isAddress(payer) && checkout && isAddress(checkout)) {
         const token = (process.env.NEXT_PUBLIC_TUSD8_ADDRESS || TUSD8_ADDRESS) as Address;
         const allowance = await client.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [getAddress(payer), getAddress(checkout)] });
         needsApproval = allowance < amount;
+        // With the allowance in place, simulate the exact pay() call from the payer under current network conditions.
+        if (!needsApproval && paymentId && /^0x[0-9a-fA-F]{64}$/.test(paymentId) && merchant && isAddress(merchant) && termsHash && /^0x[0-9a-fA-F]{64}$/.test(termsHash)) {
+          simulatedGas = await client
+            .estimateContractGas({ address: getAddress(checkout), abi: checkoutAbi, functionName: "pay", args: [paymentId as Hex, getAddress(merchant), amount, termsHash as Hex], account: getAddress(payer) })
+            .catch(() => null);
+        }
       }
     } catch {
       gasPriceWei = null;
     }
-    const quote = payerFeeQuote({ amount, gasPriceWei: gasPriceWei ?? 0n, needsApproval });
+    const quote = payerFeeQuote({ amount, gasPriceWei: gasPriceWei ?? 0n, needsApproval, simulatedGas });
     return json({
       amount: quote.amount.toString(),
       platformFee: quote.platformFee.toString(),
@@ -526,7 +715,12 @@ export async function handleWallet(request: Request, path: string[], method: str
       steps: quote.steps,
       needsApproval,
       source,
-      label: "Estimate. Network fee is paid in tQDAY and is an upper bound (+20% buffer).",
+      basis: quote.basis,
+      guaranteed: false,
+      label:
+        quote.basis === "simulation"
+          ? "Estimated network fee, from a simulation of your payment at the current gas price (+20% headroom). Not a guaranteed maximum: your wallet shows the final fee."
+          : "Estimated network fee, from typical gas use at the current gas price (+20% headroom). Not a guaranteed maximum: your wallet shows the final fee.",
     });
   }
 

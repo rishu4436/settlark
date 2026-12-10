@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnchainCancel } from "../publish";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useAccount, useChainId } from "wagmi";
@@ -118,7 +119,11 @@ export function InvoicesSection() {
                       void query.refetch();
                     })}>Issue</Button>
                   ) : null}
-                  <Button variant="danger" small disabled={busy} onClick={() => void act(`/api/v1/invoices/${invoice.id}/cancel`).then(() => void query.refetch())}>Cancel</Button>
+                  {(invoice.status === "issued" || invoice.status === "cancelling") && invoice.paymentId ? (
+                    <OnchainCancelButton id={invoice.id} paymentId={invoice.paymentId} creator={invoice.recipient} onDone={() => void query.refetch()} />
+                  ) : invoice.status === "draft" ? (
+                    <Button variant="danger" small disabled={busy} onClick={() => void act(`/api/v1/invoices/${invoice.id}/cancel`).then(() => void query.refetch())}>Discard draft</Button>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -127,7 +132,19 @@ export function InvoicesSection() {
         {issued ? (
           <div className="grid gap-3">
             <p className="text-sm">Issued {issued.publicPath}. Payment id {issued.paymentId}.</p>
-            <RegisterPayment paymentId={issued.paymentId} paymentRef={issued.paymentRef} termsHash={issued.termsHash} amount={issued.amount} recipient={issued.recipient} checkoutAddress={issued.checkout} />
+            <RegisterPayment
+              paymentId={issued.paymentId}
+              paymentRef={issued.paymentRef}
+              termsHash={issued.termsHash}
+              amount={issued.amount}
+              recipient={issued.recipient}
+              checkoutAddress={issued.checkout}
+              onRegistered={() => {
+                // The invoice stays a draft until SETTLARK reads the same terms back from chain.
+                const token = issued.publicPath.split("/").pop();
+                if (token) void fetch(`/api/v1/public/invoices/${token}/sync`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" }).then(() => query.refetch());
+              }}
+            />
           </div>
         ) : null}
       </div>
@@ -435,5 +452,19 @@ export function ClaimsSection() {
         </QueryState>
       </div>
     </Gate>
+  );
+}
+
+/** Published invoices are cancelled by the merchant wallet on chain (Checkout.cancel), never only in the database. */
+function OnchainCancelButton({ id, paymentId, creator, onDone }: { id: string; paymentId: string; creator: string; onDone: () => void }) {
+  const canceller = useOnchainCancel();
+  const busy = canceller.phase === "signing" || canceller.phase === "mining" || canceller.phase === "confirming";
+  return (
+    <span className="grid gap-1">
+      <Button variant="danger" small disabled={busy} loading={busy} onClick={() => void canceller.cancel({ id, paymentId, creator }).then(onDone)}>
+        Cancel on chain
+      </Button>
+      {canceller.error ? <Alert>{canceller.error}</Alert> : null}
+    </span>
   );
 }

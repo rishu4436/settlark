@@ -3,6 +3,8 @@ export class HttpError extends Error {
     message: string,
     readonly status = 400,
     readonly code = "bad_request",
+    /** Extra, non-secret fields returned with the error (e.g. what the wallet must sign next). */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "HttpError";

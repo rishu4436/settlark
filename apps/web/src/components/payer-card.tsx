@@ -3,10 +3,10 @@
 import { checkoutAbi, erc20Abi } from "@settlark/chain";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Hex } from "viem";
-import { useAccount, useChainId, useReadContract, useSwitchChain } from "wagmi";
-import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { useAccount, useBalance, useChainId, useReadContract, useSwitchChain } from "wagmi";
+import { readContract, simulateContract, writeContract } from "wagmi/actions";
 import { Wordmark } from "./logo";
 import { Loader, SettlarkMark } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
@@ -21,6 +21,7 @@ import { api, errorText, isPaymentConfirmed, type ConfirmBody } from "@/lib/http
 import { formatTokenAmount } from "@/lib/money";
 import { useApiQuery, useAppConfig } from "@/lib/queries";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
+import { clearPending, loadPending, savePending, TxStillPending, txErrorText, waitForOutcome } from "@/lib/tx";
 import { formatNative, useFeeEstimate, whoLabel } from "@/lib/wallet-api";
 
 type PublicInvoice = {
@@ -45,14 +46,22 @@ type PublicInvoice = {
     senderName: string | null;
     senderDetails: string | null;
     acceptedTokens: string[];
+    /** true: recipient-specific invoice whose items/notes are hidden from this viewer. */
+    redacted?: boolean;
+    /** Payer wallet bound on chain (only it can pay); null = anyone with the link. */
+    restrictedTo?: string | null;
+    paidByAddress?: string | null;
+    pendingPayTxHash?: string | null;
+    merchantIdentity?: "unverified" | "wallet_verified" | "business_verified";
   };
+  viewer?: { address: string; party: boolean } | null;
   handles: Record<string, string>;
   lines: { description: string; quantity: string; unitPrice: string }[];
   checkout: string | null;
   token: string;
 };
 
-type Step = "idle" | "approve" | "approving" | "pay" | "paying" | "confirming" | "done" | "failed";
+type Step = "idle" | "approve" | "approving" | "pay" | "paying" | "stuck" | "confirming" | "done" | "failed";
 
 const STEP_TEXT: Record<Step, string> = {
   idle: "",
@@ -60,6 +69,7 @@ const STEP_TEXT: Record<Step, string> = {
   approving: "Step 1 of 2 · Waiting for the allowance to land",
   pay: "Confirm the payment in your wallet",
   paying: "Payment sent · waiting for the network",
+  stuck: "Still waiting for the network. Don’t pay again: we keep checking this transaction.",
   confirming: "Payment on chain · SETTLARK is verifying it (about 5 blocks)",
   done: "Paid",
   failed: "",
@@ -90,10 +100,13 @@ export function PayerCard({ token }: { token: string }) {
 
 function PayerBody({ data, refresh }: { data: PublicInvoice; refresh: () => void }) {
   const inv = data.invoice;
+  const { address: connected } = useAccount();
   const from = { address: inv.recipient, handle: data.handles[inv.recipient] ?? null };
   const to = inv.payerAddress ? { address: inv.payerAddress, handle: data.handles[inv.payerAddress] ?? null } : null;
+  const paidBy = inv.paidByAddress ? { address: inv.paidByAddress, handle: data.handles[inv.paidByAddress] ?? null } : null;
+  const nextPath = typeof window === "undefined" ? "/" : window.location.pathname;
   const overdue = inv.status === "issued" && inv.dueAt && new Date(inv.dueAt).getTime() < Date.now();
-  const display = inv.status === "paid" ? "paid" : inv.status === "cancelled" ? "cancelled" : overdue ? "overdue" : inv.status === "issued" ? "sent" : "draft";
+  const display = inv.status === "paid" ? "paid" : inv.status === "cancelled" ? "cancelled" : inv.pendingPayTxHash ? "pending" : overdue ? "overdue" : inv.status === "issued" || inv.status === "cancelling" ? "sent" : "draft";
   const [showItems, setShowItems] = useState(false);
   const subtotal = BigInt(inv.subtotal);
   const discount = BigInt(inv.discount);
@@ -137,11 +150,21 @@ function PayerBody({ data, refresh }: { data: PublicInvoice; refresh: () => void
             {inv.dueAt ? <span>· due {new Date(inv.dueAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span> : null}
           </div>
           {inv.memo ? <p className="max-w-sm text-balance italic text-muted">“{inv.memo}”</p> : null}
+          {inv.redacted ? (
+            <p className="max-w-sm rounded-xl bg-raised px-3 py-2 text-xs text-muted" data-testid="details-private">
+              Items, notes and sender details are private. <a className="text-teal underline" href={`/sign-in?next=${encodeURIComponent(nextPath)}`}>Sign in with the billed wallet</a> to see them.
+            </p>
+          ) : null}
           {to ? (
             <p className="text-xs text-muted">
               Billed to <WhoTag who={to} size={18} />
             </p>
+          ) : inv.restrictedTo ? (
+            <p className="text-xs text-muted">Billed to a specific wallet. Only that wallet can pay.</p>
           ) : null}
+          <p className="text-xs text-muted" data-testid="merchant-identity">
+            {inv.merchantIdentity === "business_verified" ? "Verified business" : inv.merchantIdentity === "wallet_verified" ? "@name verified to this wallet · business identity not verified" : "Unclaimed wallet · identity not verified"}
+          </p>
         </div>
         <div className="border-t border-dashed border-line px-6 py-5">
           {display === "paid" ? (
@@ -150,23 +173,25 @@ function PayerBody({ data, refresh }: { data: PublicInvoice; refresh: () => void
               <p className="text-center text-sm text-muted">This invoice is settled. The receipt is below.</p>
             </div>
           ) : display === "cancelled" ? (
-            <p className="text-center text-sm text-muted">The sender cancelled this invoice. Nothing to pay.</p>
+            <p className="text-center text-sm text-muted">The sender cancelled this invoice on chain. Nothing to pay; the contract refuses payment.</p>
           ) : (
             <PayPanel data={data} onPaid={refresh} />
           )}
         </div>
         <div className="flex flex-wrap justify-center gap-2 border-t border-line px-6 py-3">
-          <button type="button" className="btn btn-ghost btn-small" aria-expanded={showItems} onClick={() => setShowItems((v) => !v)}>
-            <ChevronDown aria-hidden className={`h-4 w-4 ${showItems ? "rotate-180" : ""}`} /> {showItems ? "Hide details" : `View ${data.lines.length} item${data.lines.length === 1 ? "" : "s"}`}
-          </button>
+          {inv.redacted ? null : (
+            <button type="button" className="btn btn-ghost btn-small" aria-expanded={showItems} onClick={() => setShowItems((v) => !v)}>
+              <ChevronDown aria-hidden className={`h-4 w-4 ${showItems ? "rotate-180" : ""}`} /> {showItems ? "Hide details" : `View ${data.lines.length} item${data.lines.length === 1 ? "" : "s"}`}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost btn-small" onClick={() => window.print()}>
             <Printer aria-hidden className="h-4 w-4" /> Download / print
           </button>
         </div>
         <div className="slip-tear" aria-hidden />
       </article>
-      {display === "paid" ? <Receipt amountDisplay={formatTokenAmount(BigInt(inv.amount))} txHash={inv.txHash} paymentId={inv.paymentId} number={inv.number} paidAt={inv.paidAt} from={from} to={to} /> : null}
-      <div className={showItems ? "" : "hidden print:block"}>{slip}</div>
+      {display === "paid" ? <Receipt amountDisplay={formatTokenAmount(BigInt(inv.amount))} txHash={inv.txHash} paymentId={inv.paymentId} number={inv.number} paidAt={inv.paidAt} from={from} to={to} paidBy={paidBy} viewerAddress={connected ?? data.viewer?.address ?? null} /> : null}
+      {inv.redacted ? null : <div className={showItems ? "" : "hidden print:block"}>{slip}</div>}
       <p className="no-print text-center text-xs text-muted">Aevum testnet. tUSD8 and tQDAY have no cash value. Settled by the SETTLARK Checkout contract; SETTLARK never holds the funds.</p>
     </>
   );
@@ -174,6 +199,8 @@ function PayerBody({ data, refresh }: { data: PublicInvoice; refresh: () => void
 
 function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void }) {
   const inv = data.invoice;
+  const token = typeof window === "undefined" ? "" : window.location.pathname.split("/").pop() ?? "";
+  const scope = `pay:${inv.id}`;
   const queryClient = useQueryClient();
   const config = useAppConfig();
   const { address, isConnected } = useAccount();
@@ -181,7 +208,6 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
   const { switchChainAsync } = useSwitchChain();
   const checkout = asAddress(data.checkout);
   const onchainToken = useReadContract({ address: checkout ?? undefined, abi: checkoutAbi, functionName: "token", query: { enabled: Boolean(checkout) } });
-  const fee = useFeeEstimate(inv.amount, address ?? null);
   const onchain = useOnchainInvoice(inv.paymentId);
   const [step, setStep] = useState<Step>("idle");
   const [txHash, setTxHash] = useState<Hex | null>(null);
@@ -194,6 +220,74 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
   const terms = asBytes32(inv.termsHash);
   const merchant = asAddress(inv.recipient);
   const tokenAddress = asAddress(onchainToken.data);
+  const fee = useFeeEstimate(inv.amount, address ?? null, { paymentId: inv.paymentId, merchant: inv.recipient, termsHash: inv.termsHash });
+  const tokenBalance = useReadContract({ address: tokenAddress ?? undefined, abi: erc20Abi, functionName: "balanceOf", args: address ? [address] : undefined, chainId: target, query: { enabled: Boolean(tokenAddress && address && target) } });
+  const nativeBalance = useBalance({ address, chainId: target, query: { enabled: Boolean(address && target) } });
+  // The only wallet the contract accepts (from chain when available, else the record).
+  const boundTo = onchain.expectedPayer !== undefined ? onchain.expectedPayer : inv.restrictedTo ?? null;
+
+  /** Ask SETTLARK to re-read the chain (paid elsewhere, refreshed mid-payment, another device...). */
+  const reconcile = useCallback(async () => {
+    if (!token) return;
+    await api(`/api/v1/public/invoices/${token}/sync`, { method: "POST", body: "{}" }).catch(() => null);
+    void queryClient.invalidateQueries();
+    onPaid();
+  }, [token, queryClient, onPaid]);
+
+  // Automatic reconciliation: the contract already says paid (e.g. paid from another tab or device).
+  useEffect(() => {
+    if (onchain.paid && inv.status !== "paid" && step !== "confirming") {
+      clearPending(scope);
+      void reconcile();
+    }
+  }, [onchain.paid, inv.status, step, scope, reconcile]);
+
+  /** Follow a submitted transaction to its real outcome (success, revert, replacement, or still pending). */
+  const follow = useCallback(
+    async (hash: Hex, kind: "approve" | "pay") => {
+      try {
+        const outcome = await waitForOutcome(hash, target, 120_000);
+        if (outcome.status !== "success") {
+          clearPending(scope);
+          throw new Error(kind === "approve" ? "The allowance transaction failed on chain. Nothing was paid." : "The payment transaction reverted on chain. No tUSD8 left your wallet; you can try again.");
+        }
+        if (kind === "pay") {
+          setTxHash(outcome.hash);
+          setStep("confirming");
+        }
+        return outcome;
+      } catch (reason) {
+        if (reason instanceof TxStillPending) {
+          setTxHash(reason.hash);
+          setStep("stuck");
+          return null;
+        }
+        throw reason;
+      }
+    },
+    [target, scope],
+  );
+
+  // Resume after a refresh: a payment this browser (or the server) knows was submitted is followed, never resent.
+  useEffect(() => {
+    const local = loadPending(scope);
+    const pending = local ?? (inv.pendingPayTxHash ? { hash: inv.pendingPayTxHash as Hex, kind: "pay" as const, at: Date.now() } : null);
+    if (!pending || step !== "idle") return;
+    setTxHash(pending.hash);
+    setStep(pending.kind === "approve" ? "approving" : "paying");
+    void follow(pending.hash, pending.kind === "approve" ? "approve" : "pay")
+      .then((o) => {
+        if (o && pending.kind === "approve") {
+          clearPending(scope);
+          setStep("idle");
+        }
+      })
+      .catch((reason) => {
+        setError(txErrorText(reason));
+        setStep("failed");
+      });
+    // run once per invoice
+  }, [scope]);
 
   useEffect(() => {
     if (step !== "confirming" || !txHash) return;
@@ -206,6 +300,7 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
         const body = await api<ConfirmBody>("/api/v1/payments/confirm", { method: "POST", body: JSON.stringify({ kind: "invoice", id: inv.id, txHash }) });
         if (stopped) return;
         if (isPaymentConfirmed(body)) {
+          clearPending(scope);
           setStep("done");
           void queryClient.invalidateQueries();
           onPaid();
@@ -213,8 +308,8 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
         }
       } catch (reason) {
         if (stopped) return;
-        setError(errorText(reason));
-        setStep("failed");
+        // The chain is the source of truth: a temporary API failure does not mean the payment failed.
+        setError(`SETTLARK could not verify yet (${errorText(reason)}). Your payment is on chain; use “Check again”.`);
         return;
       }
       if (attempts < 20) window.setTimeout(() => void tick(), 6000);
@@ -223,30 +318,58 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
     return () => {
       stopped = true;
     };
-  }, [step, txHash, inv.id, onPaid, queryClient, poll]);
+  }, [step, txHash, inv.id, onPaid, queryClient, poll, scope]);
 
   async function pay() {
-    if (!checkout || !payment || !terms || !merchant || !tokenAddress || !address) return;
+    if (!checkout || !payment || !terms || !merchant || !tokenAddress || !address || !target) return;
+    if (loadPending(scope)) {
+      setError("A payment from this browser is still pending. Wait for it instead of paying twice.");
+      return;
+    }
     setError(null);
     try {
-      const allowance = await readContract(wagmiConfig, { address: tokenAddress, abi: erc20Abi, functionName: "allowance", args: [address, checkout] });
+      const allowance = await readContract(wagmiConfig, { address: tokenAddress, abi: erc20Abi, functionName: "allowance", args: [address, checkout], chainId: target });
       if (allowance < amount) {
         setStep("approve");
         // Exact-amount approval: the checkout contract can pull this invoice's amount and nothing more.
-        const approveHash = await writeContract(wagmiConfig, { address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [checkout, amount], chainId: target });
+        const approveSim = await simulateContract(wagmiConfig, { address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [checkout, amount], account: address, chainId: target });
+        const approveHash = await writeContract(wagmiConfig, approveSim.request);
+        savePending(scope, { hash: approveHash, kind: "approve", at: Date.now(), from: address });
         setStep("approving");
-        await waitForTransactionReceipt(wagmiConfig, { hash: approveHash });
+        const approved = await follow(approveHash, "approve");
+        clearPending(scope);
+        if (!approved) return;
       }
       setStep("pay");
-      const hash = await writeContract(wagmiConfig, { address: checkout, abi: checkoutAbi, functionName: "pay", args: [payment, merchant, amount, terms], chainId: target });
+      // Dry-run the exact call from this wallet: wrong wallet, cancelled, paid or expired invoices stop here.
+      const sim = await simulateContract(wagmiConfig, { address: checkout, abi: checkoutAbi, functionName: "pay", args: [payment, merchant, amount, terms], account: address, chainId: target });
+      const hash = await writeContract(wagmiConfig, sim.request);
+      savePending(scope, { hash, kind: "pay", at: Date.now(), from: address });
       setTxHash(hash);
       setStep("paying");
-      await waitForTransactionReceipt(wagmiConfig, { hash });
-      setStep("confirming");
+      if (token) void api(`/api/v1/public/invoices/${token}/payment-submitted`, { method: "POST", body: JSON.stringify({ txHash: hash }) }).catch(() => null);
+      await follow(hash, "pay");
     } catch (reason) {
-      setError(errorText(reason).split("\n")[0] ?? "Payment failed");
+      setError(txErrorText(reason, "Payment failed"));
       setStep("failed");
+      void onchain.refetch();
     }
+  }
+
+  async function checkAgain() {
+    setError(null);
+    if (step === "stuck" && txHash) {
+      setStep("paying");
+      try {
+        await follow(txHash, "pay");
+      } catch (reason) {
+        setError(txErrorText(reason));
+        setStep("failed");
+      }
+      return;
+    }
+    setPoll((n) => n + 1);
+    void reconcile();
   }
 
   async function fixChain() {
@@ -262,6 +385,12 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
     }
   }
 
+  const wrongWallet = Boolean(isConnected && address && boundTo && address.toLowerCase() !== boundTo.toLowerCase());
+  const boundLabel = boundTo ? (data.handles[boundTo] ? `@${data.handles[boundTo]}` : `${boundTo.slice(0, 6)}…${boundTo.slice(-4)}`) : "";
+  const shortTokens = tokenBalance.data !== undefined && (tokenBalance.data as bigint) < amount;
+  const feeWei = fee.data?.networkFeeWei ? BigInt(fee.data.networkFeeWei) : null;
+  const noGas = nativeBalance.data !== undefined && nativeBalance.data.value === 0n;
+  const lowGas = Boolean(nativeBalance.data && feeWei && nativeBalance.data.value < feeWei);
   const blocked = !checkout
     ? "Payments are not enabled on this deployment"
     : onchainToken.isError
@@ -270,23 +399,33 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
         ? "This invoice has not been issued yet"
         : onchain.registered === false
           ? "The sender hasn’t published this invoice on-chain yet. This page updates by itself once they do."
-          : null;
-  const busy = step === "approve" || step === "approving" || step === "pay" || step === "paying" || step === "confirming";
-  const networkFee = fee.data?.networkFeeWei ? `${formatNative(fee.data.networkFeeWei)} tQDAY` : fee.isLoading ? "estimating…" : "unavailable";
+          : onchain.cancelled
+            ? "The sender cancelled this invoice on chain. It can’t be paid."
+            : wrongWallet
+              ? `This invoice can only be paid by ${boundLabel}. Switch to that wallet in your wallet app.`
+              : shortTokens
+                ? `Not enough tUSD8: this wallet has ${formatTokenAmount(tokenBalance.data as bigint)}, the invoice is ${formatTokenAmount(amount)}.`
+                : noGas
+                  ? "This wallet has no tQDAY for the network fee. Get test tQDAY from the faucet first."
+                  : null;
+  const busy = step === "approve" || step === "approving" || step === "pay" || step === "paying" || step === "confirming" || step === "stuck";
+  const networkFee = fee.data?.networkFeeWei ? `~${formatNative(fee.data.networkFeeWei)} tQDAY` : fee.isLoading ? "estimating…" : "unavailable";
 
   return (
     <div className="grid gap-4">
       <dl className="grid gap-1.5 rounded-xl bg-raised p-4 text-sm" aria-label="What you will pay" data-testid="fee-breakdown">
         <div className="flex justify-between gap-3"><dt className="text-muted">Invoice amount</dt><dd className="num">{formatTokenAmount(amount)} tUSD8</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-muted">SETTLARK fee</dt><dd className="num">0 tUSD8</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted">Network fee (est., at most)</dt><dd className="num">{networkFee}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Estimated network fee</dt><dd className="num" data-testid="network-fee">{networkFee}</dd></div>
         <div className="mt-1 flex justify-between gap-3 border-t border-line pt-2 font-semibold">
           <dt>You pay</dt>
-          <dd className="num text-right">{formatTokenAmount(amount)} tUSD8{fee.data?.networkFeeWei ? ` + ${formatNative(fee.data.networkFeeWei)} tQDAY` : ""}</dd>
+          <dd className="num text-right">{formatTokenAmount(amount)} tUSD8{fee.data?.networkFeeWei ? ` + ~${formatNative(fee.data.networkFeeWei)} tQDAY` : ""}</dd>
         </div>
-        <p className="mt-1 text-xs text-muted">
-          One network: Aevum testnet. {fee.data ? `${fee.data.steps} wallet confirmation${fee.data.steps === 1 ? "" : "s"}${fee.data.needsApproval ? " (allow, then pay)" : ""}.` : ""} No email code: your wallet signature is the confirmation.
+        <p className="mt-1 text-xs text-muted" data-testid="fee-note">
+          The network fee is an estimate{fee.data?.basis === "simulation" ? " from a simulation of your payment" : ""} at today’s gas price, not a guaranteed maximum; your wallet shows the final fee before you sign.{" "}
+          {fee.data ? `${fee.data.steps} wallet confirmation${fee.data.steps === 1 ? "" : "s"}${fee.data.needsApproval ? " (allow, then pay)" : ""}.` : ""} No email code: your wallet signature is the confirmation.
         </p>
+        {lowGas && !noGas ? <p className="text-xs text-amber">Your tQDAY balance may be too low for the estimated fee.</p> : null}
       </dl>
       {blocked ? <Alert>{blocked}</Alert> : null}
       {step !== "idle" && step !== "failed" ? (
@@ -305,10 +444,10 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
         <button type="button" className="btn btn-primary w-full" onClick={() => void fixChain()}>Switch to Aevum testnet</button>
       ) : (
         <button type="button" className="btn btn-primary min-h-[3.25rem] w-full text-lg" disabled={Boolean(blocked) || busy || !tokenAddress} onClick={() => void pay()} data-testid="pay-button">
-          {busy ? <><Loader size={20} label={step === "confirming" ? "Verifying payment" : "Waiting for wallet"} state="sending" showLabel={false} />{step === "confirming" ? "Verifying…" : "Working…"}</> : `Pay ${formatTokenAmount(amount)} tUSD8`}
+          {busy ? <><Loader size={20} label={step === "confirming" ? "Verifying payment" : "Waiting for wallet"} state="sending" showLabel={false} />{step === "confirming" ? "Verifying…" : step === "stuck" ? "Pending…" : "Working…"}</> : `Pay ${formatTokenAmount(amount)} tUSD8`}
         </button>
       )}
-      {step === "confirming" ? <button type="button" className="btn btn-ghost btn-small justify-self-center" onClick={() => setPoll((n) => n + 1)}>Check again</button> : null}
+      {step === "confirming" || step === "stuck" || (step === "failed" && txHash) ? <button type="button" className="btn btn-ghost btn-small justify-self-center" onClick={() => void checkAgain()}>Check again</button> : null}
       {isConnected && address ? <p className="text-center text-xs text-muted">Paying from <span className="inline-flex items-center gap-1 align-middle"><Identicon address={address} size={16} />{address.slice(0, 6)}…{address.slice(-4)}</span></p> : null}
     </div>
   );

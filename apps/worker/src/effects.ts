@@ -64,11 +64,55 @@ export async function applyVerified(sql: Sql, log: VerifiedLog, chain: { chainId
     );
     if (bad) return bad;
     if (target.kind === "invoice") {
-      await sql`update invoices set status = 'paid', paid_at = now(), tx_hash = ${hash} where id = ${target.id} and status <> 'paid'`;
+      // Attribution: store the wallet that actually paid (from the event), separately from the billed payer. A bound
+      // invoice paid by any other wallet is impossible on chain (UnexpectedPayer) and is recorded as a mismatch here.
+      const actualPayer = String(log.args.payer ?? "");
+      const bound = await sql<{ expected_payer: string | null }[]>`select expected_payer from invoices where id = ${target.id}`;
+      const expected = bound[0]?.expected_payer;
+      if (expected && expected.toLowerCase() !== actualPayer.toLowerCase()) return { matched: false, orgId: target.org_id, mismatch: ["payer differs from the bound payer"] };
+      await sql`
+        update invoices
+        set status = 'paid', paid_at = coalesce(paid_at, now()), tx_hash = coalesce(tx_hash, ${hash}), paid_by_address = ${actualPayer}, pending_pay_tx_hash = null
+        where id = ${target.id} and (status <> 'paid' or tx_hash is null or paid_by_address is null)
+      `;
     } else {
       await sql`update checkouts set status = 'paid', tx_hash = ${hash} where id = ${target.id} and status <> 'paid'`;
     }
     return { matched: true, orgId: target.org_id };
+  }
+  if (log.eventName === "InvoiceCreated") {
+    // Publication observed on chain: a draft/publishing invoice becomes issued only if every term matches the record.
+    const paymentId = String(log.args.paymentId ?? "");
+    const rows = await sql<{ id: string; org_id: string; status: string; amount: string; terms_hash: string | null; creator_address: string | null; expected_payer: string | null; chain_id: number }[]>`
+      select id, org_id, status, amount::text, terms_hash, creator_address, expected_payer, chain_id from invoices where lower(payment_id) = lower(${paymentId})
+    `;
+    const inv = rows[0];
+    if (!inv) return { matched: false, orgId: null };
+    if (inv.chain_id !== chain.chainId) return { matched: false, orgId: inv.org_id, mismatch: ["chain differs"] };
+    const problems: string[] = [];
+    if (!inv.creator_address || String(log.args.merchant ?? "").toLowerCase() !== inv.creator_address.toLowerCase()) problems.push("merchant differs");
+    if (String(log.args.amount ?? "") !== inv.amount) problems.push("amount differs");
+    if (!inv.terms_hash || String(log.args.termsHash ?? "").toLowerCase() !== inv.terms_hash.toLowerCase()) problems.push("terms differ");
+    const bound = (inv.expected_payer ?? "0x0000000000000000000000000000000000000000").toLowerCase();
+    if (String(log.args.expectedPayer ?? "").toLowerCase() !== bound) problems.push("payer binding differs");
+    if (problems.length) return { matched: false, orgId: inv.org_id, mismatch: problems };
+    await sql`update invoices set status = 'issued', issued_at = coalesce(issued_at, now()), last_sync_error = null where id = ${inv.id} and status in ('draft', 'publishing')`;
+    return { matched: true, orgId: inv.org_id };
+  }
+  if (log.eventName === "Cancelled") {
+    const paymentId = String(log.args.paymentId ?? "");
+    const rows = await sql<{ id: string; org_id: string; creator_address: string | null; recipient: string }[]>`
+      select id, org_id, creator_address, recipient from invoices where lower(payment_id) = lower(${paymentId})
+    `;
+    const inv = rows[0];
+    if (!inv) return { matched: false, orgId: null };
+    const merchant = (inv.creator_address ?? inv.recipient).toLowerCase();
+    if (String(log.args.merchant ?? "").toLowerCase() !== merchant) return { matched: false, orgId: inv.org_id, mismatch: ["merchant differs"] };
+    await sql`
+      update invoices set status = 'cancelled', cancel_tx_hash = coalesce(cancel_tx_hash, ${hash}), issued_at = coalesce(issued_at, now())
+      where id = ${inv.id} and status in ('draft', 'publishing', 'issued', 'cancelling')
+    `;
+    return { matched: true, orgId: inv.org_id };
   }
   if (log.eventName === "OrderOpened" || log.eventName === "Reserved" || log.eventName === "Spent" || log.eventName === "ReserveReleased" || log.eventName === "AgentRevoked") {
     const order = await orderByKey(sql, String(log.args.orderId ?? ""));

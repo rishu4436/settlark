@@ -169,8 +169,12 @@ describe.skipIf(!enabled)("web API (real handler + Postgres)", () => {
     expect(issued.body.termsHash).toMatch(/^0x[0-9a-f]{64}$/);
     const { paymentIdOf } = await import("@settlark/chain");
     expect(paymentIdOf(31337, CHECKOUT, MERCHANT, issued.body.paymentRef)).toBe(issued.body.paymentId);
+    // Preparing terms is idempotent and does NOT mark the invoice issued: that needs the terms read back from chain.
     const again = await call(alice, "POST", `invoices/${created.body.invoice.id}/issue`);
-    expect(again.status).toBe(400);
+    expect(again.status).toBe(200);
+    expect(again.body.paymentId).toBe(issued.body.paymentId);
+    const [row] = await sql<{ status: string }[]>`select status from invoices where id = ${created.body.invoice.id}`;
+    expect(row!.status).toBe("draft");
   });
 
   it("restricts admin routes to platform operators, not org owners", async () => {

@@ -19,6 +19,7 @@ export function RegisterPayment({
   recipient,
   checkoutAddress,
   defaultExpiry,
+  onRegistered,
 }: {
   paymentId: string;
   paymentRef: string | null;
@@ -27,6 +28,8 @@ export function RegisterPayment({
   recipient: string;
   checkoutAddress: string | null;
   defaultExpiry?: string | null;
+  /** Called after a successful create receipt (e.g. to have SETTLARK read the terms back and mark it issued). */
+  onRegistered?: (txHash: string) => void;
 }) {
   const config = useAppConfig();
   const { address, isConnected } = useAccount();
@@ -82,6 +85,7 @@ export function RegisterPayment({
       }
       setPhase("idle");
       setDetail("The checkout contract accepted the registration. This is not a payment confirmation.");
+      onRegistered?.(tx);
     } catch (reason) {
       setPhase("failed");
       const message = errorText(reason);

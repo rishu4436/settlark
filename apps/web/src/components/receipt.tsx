@@ -12,6 +12,8 @@ export function Receipt({
   paidAt,
   from,
   to,
+  paidBy = null,
+  viewerAddress = null,
   perspective = "payer",
 }: {
   amountDisplay: string;
@@ -20,16 +22,28 @@ export function Receipt({
   number: string;
   paidAt: string | null;
   from: Who | null;
+  /** Intended payer named on the invoice. */
   to: Who | null;
-  /** payer: "Receipt". sender: "Payment received". */
+  /** The wallet that actually paid (canonical Paid event). */
+  paidBy?: Who | null;
+  /** Connected/signed-in wallet looking at the receipt, if known. */
+  viewerAddress?: string | null;
+  /** payer: "Receipt" / "You paid". sender: "Payment received". */
   perspective?: "payer" | "sender";
 }) {
+  const same = (a?: string | null, b?: string | null) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+  const viewerIsMerchant = same(viewerAddress, from?.address);
+  const viewerPaid = same(viewerAddress, paidBy?.address);
+  // The merchant always sees "Payment received", whatever page they are on; the paying wallet sees "You paid".
+  const role: "sender" | "payer" | "observer" = viewerIsMerchant || (!viewerAddress && perspective === "sender") ? "sender" : viewerPaid || (!viewerAddress && perspective === "payer") ? "payer" : "observer";
+  const title = role === "sender" ? "Payment received" : role === "payer" ? (viewerPaid ? "You paid" : "Receipt") : "Receipt";
+  const differs = Boolean(paidBy && to && !same(paidBy.address, to.address));
   return (
     <section className="slip overflow-hidden" aria-labelledby="receipt-h" data-testid="receipt">
       <div className="flex items-center justify-between gap-3 bg-emerald px-5 py-3 text-on-emerald">
         <h2 id="receipt-h" className="flex items-center gap-2.5 font-display text-xl">
-          <SettlarkMark size={30} state={perspective === "sender" ? "receiving" : "success"} iterations={2} />
-          {perspective === "sender" ? "Payment received" : "Receipt"}
+          <SettlarkMark size={30} state={role === "sender" ? "receiving" : "success"} iterations={2} />
+          {title}
         </h2>
         <span className="text-sm">Paid {paidAt ? new Date(paidAt).toLocaleString() : ""}</span>
       </div>
@@ -45,6 +59,10 @@ export function Receipt({
             <WhoTag who={to} size={22} />
           </Row>
         ) : null}
+        <Row label="Paid by">
+          {paidBy ? <WhoTag who={paidBy} size={22} /> : <span className="text-muted">Recorded from the Paid event</span>}
+        </Row>
+        {differs ? <p className="text-xs text-amber" data-testid="payer-differs">Paid by a different wallet than the one billed.</p> : null}
         <Row label="Network">Aevum testnet · chain 44005</Row>
         <Row label="Transaction">
           {txHash ? (

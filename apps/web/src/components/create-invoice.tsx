@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHead } from "./app-shell";
 import { InvoiceSlip } from "./invoice-slip";
 import { RecipientInput, isResolvedWallet } from "./recipient-input";
@@ -21,6 +21,13 @@ import { useProfile, useResolve, whoLabel, type WalletInvoice } from "@/lib/wall
 function isoDay(offsetDays: number) {
   const d = new Date(Date.now() + offsetDays * 86_400_000);
   return d.toISOString().slice(0, 10);
+}
+
+function newKey(): string {
+  const c: Crypto = globalThis.crypto;
+  if (typeof c.randomUUID === "function") return c.randomUUID();
+  const bytes = c.getRandomValues(new Uint8Array(16));
+  return `k${Array.from(bytes, (b: number) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 const EMPTY_LINE: DraftLine = { description: "", quantity: "1", amount: "" };
@@ -41,6 +48,9 @@ export function CreateInvoice() {
   const [customTokens, setCustomTokens] = useState(false);
   const [tokens, setTokens] = useState<string[] | null>(null);
   const [saveContact, setSaveContact] = useState(true);
+  const [detailsPublic, setDetailsPublic] = useState(false);
+  // One key per form fill: a retried or double-clicked submit returns the same invoice instead of a duplicate.
+  const idempotencyKey = useRef<string>(newKey());
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,11 +112,14 @@ export function CreateInvoice() {
           senderDetails: senderDetails || undefined,
           acceptedTokens: customTokens ? tokens : undefined,
           saveContact: !openLink && saveContact,
+          detailsPublic: openLink || detailsPublic,
+          idempotencyKey: idempotencyKey.current,
         }),
       });
       void queryClient.invalidateQueries({ queryKey: ["invoices"] });
       // Sending = the creator's wallet publishes the terms to the Checkout contract (one signature, no email code).
       const tx = await publisher.publish({ ...body.invoice, amount: body.invoice.amount, creator: body.invoice.from.address });
+      idempotencyKey.current = newKey();
       if (tx) setSent(body.invoice);
       else setUnpublished(body.invoice);
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
@@ -158,12 +171,20 @@ export function CreateInvoice() {
               ))}
             </div>
             {openLink ? (
-              <p className="text-sm text-muted">No recipient needed. Share the link; whoever opens it can pay from any wallet.</p>
+              <p className="text-sm text-muted">No recipient needed. Share the link; whoever opens it can pay from any wallet, and anyone with the link can see the items and note.</p>
             ) : (
               <>
                 <RecipientInput value={to} onChange={setTo} autoFocus={!to} />
+                <p className="text-xs text-muted">Only this wallet can pay it: the payer is locked in on chain when you send.</p>
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={saveContact} onChange={(e) => setSaveContact(e.target.checked)} /> Save to People
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={detailsPublic} onChange={(e) => setDetailsPublic(e.target.checked)} data-testid="details-public" />
+                  <span>
+                    Anyone with the link can see items and notes
+                    <span className="block text-xs text-muted">Off: the link shows only the amount and who is asking. Items, notes and your details need the billed wallet to sign in.</span>
+                  </span>
                 </label>
               </>
             )}
@@ -271,7 +292,7 @@ export function CreateInvoice() {
           {error ? <Alert>{error}</Alert> : null}
           <div className="sticky bottom-[4.2rem] z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-raised p-3 lg:bottom-4">
             <button type="submit" className="btn btn-primary" disabled={!valid || busy} aria-disabled={!valid || busy} aria-describedby="create-why">
-              {publisher.phase === "signing" ? <><Loader size={20} label="Confirm in your wallet" />Confirm in your wallet…</> : publisher.phase === "mining" ? <><Loader size={20} state="sending" label="Publishing" />Publishing…</> : busy ? <><Loader size={20} label="Saving invoice" />Saving…</> : openLink ? "Create pay link" : "Send invoice"}
+              {publisher.phase === "signing" ? <><Loader size={20} label="Confirm in your wallet" />Confirm in your wallet…</> : publisher.phase === "mining" || publisher.phase === "verifying" ? <><Loader size={20} state="sending" label="Publishing" />{publisher.phase === "verifying" ? "Checking the chain…" : "Publishing…"}</> : busy ? <><Loader size={20} label="Saving invoice" />Saving…</> : openLink ? "Create pay link" : "Send invoice"}
             </button>
             <span id="create-why" className="text-sm text-muted">
               {valid ? `${formatTokenAmount(totals.total)} tUSD8 · ${openLink ? "anyone with the link" : whoLabel(toWho)}` : problems[0]}

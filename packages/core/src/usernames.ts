@@ -61,39 +61,96 @@ export function parseRecipientInput(raw: string): RecipientInput {
   return { kind: "username", handle: check.handle };
 }
 
-export type ClaimMessageFields = { handle: string; address: Address; chainId: number; issuedAt: string };
+export type ClaimMessageFields = {
+  /** Host of the SETTLARK origin that issued the nonce (EIP-4361 style domain binding), e.g. "settlark.vercel.app". */
+  domain: string;
+  /** Full origin the claim is for, e.g. "https://settlark.vercel.app". */
+  uri: string;
+  handle: string;
+  address: Address;
+  chainId: number;
+  /** One-time server nonce (alphanumeric, >= 16 chars). Consumed on first use, so a signature cannot be replayed. */
+  nonce: string;
+  issuedAt: string;
+  expirationTime: string;
+};
 
-/** EIP-191 personal message a wallet signs to claim or change its handle. */
+const CLAIM_STATEMENT = "wants you to claim a SETTLARK username with your Ethereum account:";
+const CLAIM_NOTE = "This signature only links the username to this wallet. It does not move tokens and is not a sign-in.";
+
+/**
+ * EIP-191 personal message a wallet signs to claim or change its handle. Laid out like EIP-4361 (domain, URI, chain id,
+ * nonce, issued and expiration times) so wallets can show which site asked, but with its own statement line, so it is
+ * never a valid sign-in message for any site and a sign-in message is never a valid claim.
+ */
 export function handleClaimMessage(fields: ClaimMessageFields): string {
   return [
-    "SETTLARK username claim",
-    `Handle: @${fields.handle}`,
-    `Wallet: ${getAddress(fields.address)}`,
+    `${fields.domain} ${CLAIM_STATEMENT}`,
+    getAddress(fields.address),
+    "",
+    `Claim @${fields.handle} for this wallet. ${CLAIM_NOTE}`,
+    "",
+    `URI: ${fields.uri}`,
+    "Version: 1",
     `Chain ID: ${fields.chainId}`,
+    `Nonce: ${fields.nonce}`,
     `Issued At: ${fields.issuedAt}`,
-    "This signature only links the handle to this wallet. It does not move tokens.",
+    `Expiration Time: ${fields.expirationTime}`,
+    "Resources:",
+    `- settlark:username:${fields.handle}`,
   ].join("\n");
 }
 
 export function parseHandleClaimMessage(message: string): ClaimMessageFields | null {
-  const handle = /^Handle: @([a-z0-9_]{3,20})$/m.exec(message)?.[1];
-  const address = /^Wallet: (0x[0-9a-fA-F]{40})$/m.exec(message)?.[1];
-  const chain = /^Chain ID: (\d+)$/m.exec(message)?.[1];
+  if (message.length > 2000) return null;
+  const lines = message.split("\n");
+  const head = /^([a-zA-Z0-9.-]+(?::\d{1,5})?) wants you to claim a SETTLARK username with your Ethereum account:$/.exec(lines[0] ?? "");
+  const address = /^(0x[0-9a-fA-F]{40})$/.exec(lines[1] ?? "")?.[1];
+  const handle = /^Claim @([a-z0-9_]{3,20}) for this wallet\./.exec(lines[3] ?? "")?.[1];
+  const uri = /^URI: (https?:\/\/\S+)$/m.exec(message)?.[1];
+  const chain = /^Chain ID: (\d{1,12})$/m.exec(message)?.[1];
+  const nonce = /^Nonce: ([A-Za-z0-9]{16,64})$/m.exec(message)?.[1];
   const issuedAt = /^Issued At: (\S+)$/m.exec(message)?.[1];
-  if (!handle || !address || !chain || !issuedAt || !message.startsWith("SETTLARK username claim\n")) return null;
-  const fields = { handle, address: getAddress(address), chainId: Number(chain), issuedAt };
+  const expirationTime = /^Expiration Time: (\S+)$/m.exec(message)?.[1];
+  if (!head || !address || !handle || !uri || !chain || !nonce || !issuedAt || !expirationTime) return null;
+  const fields: ClaimMessageFields = { domain: head[1]!, uri, handle, address: getAddress(address), chainId: Number(chain), nonce, issuedAt, expirationTime };
   // The message must be exactly the canonical text, so nothing extra can be smuggled in.
   return handleClaimMessage(fields) === message ? fields : null;
 }
 
-/** Freshness check for a parsed claim message (not the signature itself). */
-export function claimMessageFresh(fields: ClaimMessageFields, now: number, expectedChainId: number): { ok: true } | { ok: false; reason: string } {
-  if (fields.chainId !== expectedChainId) return { ok: false, reason: "Wrong chain in claim message" };
+/** Binding and freshness checks for a parsed claim message (not the signature, and not the nonce's single use). */
+export function claimMessageValid(
+  fields: ClaimMessageFields,
+  now: number,
+  expected: { chainId: number; domain: string; uri?: string },
+): { ok: true } | { ok: false; reason: string } {
+  if (fields.domain !== expected.domain) return { ok: false, reason: "Claim message is for a different site" };
+  if (expected.uri && fields.uri !== expected.uri) return { ok: false, reason: "Claim message is for a different site" };
+  if (fields.chainId !== expected.chainId) return { ok: false, reason: "Wrong chain in claim message" };
   const issued = Date.parse(fields.issuedAt);
-  if (!Number.isFinite(issued)) return { ok: false, reason: "Claim message has no valid time" };
+  const expires = Date.parse(fields.expirationTime);
+  if (!Number.isFinite(issued) || !Number.isFinite(expires)) return { ok: false, reason: "Claim message has no valid time" };
   if (issued > now + 60_000) return { ok: false, reason: "Claim message is from the future" };
-  if (now - issued > HANDLE_CLAIM_MAX_AGE_MS) return { ok: false, reason: "Claim message expired; sign again" };
+  if (expires <= issued || expires - issued > HANDLE_CLAIM_MAX_AGE_MS) return { ok: false, reason: "Claim message has an invalid validity window" };
+  if (now >= expires) return { ok: false, reason: "Claim message expired; sign again" };
   return { ok: true };
+}
+
+/** @deprecated kept for callers that only check time; use claimMessageValid. */
+export function claimMessageFresh(fields: ClaimMessageFields, now: number, expectedChainId: number) {
+  return claimMessageValid(fields, now, { chainId: expectedChainId, domain: fields.domain });
+}
+
+/**
+ * What a username proves. Wallet ownership is proven by a signature or a SIWE session; a real-world business identity
+ * is a separate, manual review and is never implied by owning a name.
+ */
+export type IdentityLevel = "unverified" | "wallet_verified" | "business_verified";
+
+export function identityLevel(row: { proof?: string | null; businessVerifiedAt?: Date | string | null } | null | undefined): IdentityLevel {
+  if (!row) return "unverified";
+  if (row.businessVerifiedAt) return "business_verified";
+  return "wallet_verified";
 }
 
 /** Change rule: the first change after claiming is free (fix a typo); after a change, wait one cooldown. */

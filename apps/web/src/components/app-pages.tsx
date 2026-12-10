@@ -14,7 +14,7 @@ import { InvoiceSlip } from "./invoice-slip";
 import { Receipt } from "./receipt";
 import { RecipientInput, isResolvedWallet } from "./recipient-input";
 import { ShareRow } from "./share-panel";
-import { PublishButton, useOnchainInvoice } from "./publish";
+import { PublishButton, WalletFix, useOnchainCancel, useOnchainInvoice } from "./publish";
 import { Alert, EmptyState, ErrorState } from "./ui";
 import { api, errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
@@ -162,26 +162,48 @@ export function InvoicesPage() {
   );
 }
 
+type DetailBody = { invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[]; me: string; viewer: "merchant" | "payer" | "billed" };
+
 export function InvoiceDetail({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<{ invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[] } | null>(null);
+  const [data, setData] = useState<DetailBody | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const onchain = useOnchainInvoice(data?.invoice.paymentId);
-  const load = useMemo(() => () => api<{ invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[] }>(`/api/v1/invoices/detail/${id}`).then(setData).catch((e) => setLoadError(errorText(e))), [id]);
+  const canceller = useOnchainCancel();
+  const load = useMemo(() => () => api<DetailBody>(`/api/v1/invoices/detail/${id}`).then(setData).catch((e) => setLoadError(errorText(e))), [id]);
   useEffect(() => {
     void load();
   }, [load]);
+  // Chain and record disagree (e.g. paid or cancelled while this page was open, or a publish that landed after the
+  // tab closed): ask SETTLARK to reconcile, then reload.
+  const inv0 = data?.invoice;
+  const drift = Boolean(
+    inv0 &&
+      ((onchain.paid && inv0.status !== "paid") ||
+        (onchain.cancelled && inv0.status !== "cancelled") ||
+        (onchain.registered && (inv0.status === "draft" || inv0.status === "publishing"))),
+  );
+  useEffect(() => {
+    if (!drift || !inv0) return;
+    const t = window.setTimeout(() => {
+      void api(`/api/v1/invoices/${inv0.id}/sync`, { method: "POST", body: "{}" })
+        .then(() => load())
+        .catch(() => null);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [drift, inv0, load]);
   if (loadError) return <ErrorState message={loadError} onRetry={() => { setLoadError(null); void load(); }} />;
   if (!data) return <ListSkeleton rows={5} />;
   const inv = data.invoice;
+  const isMerchant = data.viewer === "merchant";
   const subtotal = BigInt(inv.subtotal);
   const discount = BigInt(inv.discount);
   const taxBps = BigInt(inv.taxBps);
   const url = typeof window === "undefined" ? inv.publicPath : `${window.location.origin}${inv.publicPath}`;
 
-  async function cancel() {
+  async function discardDraft() {
     setBusy(true);
     setError(null);
     try {
@@ -195,12 +217,48 @@ export function InvoiceDetail({ id }: { id: string }) {
     }
   }
 
+  async function cancelOnchain() {
+    setError(null);
+    const ok = await canceller.cancel({ id: inv.id, paymentId: inv.paymentId, creator: inv.from.address });
+    void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    await load();
+    return ok;
+  }
+
+  async function resync() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/v1/invoices/${inv.id}/sync`, { method: "POST", body: "{}" });
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cancelBusy = canceller.phase === "signing" || canceller.phase === "mining" || canceller.phase === "confirming";
   return (
     <>
-      <PageHead title={inv.number} sub={inv.to ? `To ${whoLabel(inv.to)}` : "Pay link · anyone can pay"} actions={<StatusChip status={inv.displayStatus} />} />
+      <PageHead title={inv.number} sub={inv.to ? `To ${whoLabel(inv.to)}${inv.restrictedTo ? " · only their wallet can pay" : ""}` : "Pay link · anyone can pay"} actions={<StatusChip status={inv.displayStatus} />} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <div className="grid gap-4">
-          {inv.displayStatus === "paid" ? <Receipt perspective="sender" amountDisplay={inv.amountDisplay} txHash={inv.txHash} paymentId={inv.paymentId} number={inv.number} paidAt={inv.paidAt} from={inv.from} to={inv.to} /> : null}
+          {inv.displayStatus === "paid" ? (
+            <Receipt
+              perspective={isMerchant ? "sender" : "payer"}
+              viewerAddress={data.me}
+              amountDisplay={inv.amountDisplay}
+              txHash={inv.txHash}
+              paymentId={inv.paymentId}
+              number={inv.number}
+              paidAt={inv.paidAt}
+              from={inv.from}
+              to={inv.to}
+              paidBy={inv.paidBy}
+            />
+          ) : null}
           <InvoiceSlip
             model={{
               number: inv.number,
@@ -221,25 +279,66 @@ export function InvoiceDetail({ id }: { id: string }) {
           />
         </div>
         <aside className="grid content-start gap-4">
-          <section className="card grid gap-3 p-4">
-            <h2 className="font-display text-xl">Share</h2>
-            <p className="break-all font-mono text-xs text-muted">{url}</p>
-            <ShareRow url={url} text={`Invoice ${inv.number} for ${inv.amountDisplay} tUSD8 on SETTLARK.`} />
-            <Link href={inv.publicPath} className="btn btn-ghost btn-small">Open payer view</Link>
-          </section>
-          {inv.status === "issued" && onchain.registered === false ? (
-            <section className="card grid gap-2 border-amber p-4">
-              <h2 className="font-display text-xl">Not sent yet</h2>
-              <p className="text-sm text-muted">Your wallet hasn’t published these terms on Aevum, so it can’t be paid yet.</p>
-              <PublishButton item={{ ...inv, creator: inv.from.address }} label="Send now" onDone={() => void onchain.refetch()} />
+          {inv.status !== "draft" ? (
+            <section className="card grid gap-3 p-4">
+              <h2 className="font-display text-xl">Share</h2>
+              <p className="break-all font-mono text-xs text-muted">{url}</p>
+              <p className="text-xs text-muted">{inv.detailsPublic ? "Anyone with this link sees the items and note." : "The link shows only the amount and sender. Items and notes need the billed wallet to sign in."}</p>
+              <ShareRow url={url} text={`Invoice ${inv.number} for ${inv.amountDisplay} tUSD8 on SETTLARK.`} />
+              <Link href={inv.publicPath} className="btn btn-ghost btn-small">Open payer view</Link>
             </section>
           ) : null}
-          {inv.displayStatus !== "paid" && inv.status === "issued" ? (
+          {isMerchant && (inv.status === "draft" || inv.status === "publishing") ? (
+            <section className="card grid gap-2 border-amber p-4">
+              <h2 className="font-display text-xl">{inv.status === "publishing" ? "Sending…" : "Not sent yet"}</h2>
+              <p className="text-sm text-muted">
+                {inv.status === "publishing"
+                  ? "Your wallet submitted the terms. SETTLARK marks it sent once it reads them back from Aevum."
+                  : "Saved privately. The payer can’t see or pay it until your wallet publishes the terms on Aevum."}
+              </p>
+              {inv.lastSyncError ? <Alert>{inv.lastSyncError}</Alert> : null}
+              {inv.status === "draft" ? (
+                <>
+                  <PublishButton item={{ ...inv, creator: inv.from.address }} label="Send now" onDone={() => void load()} />
+                  <button type="button" className="btn btn-ghost btn-small" disabled={busy} onClick={() => void discardDraft()}>Discard draft</button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-ghost btn-small" disabled={busy} onClick={() => void resync()}>Check again</button>
+              )}
+            </section>
+          ) : null}
+          {(inv.status === "issued" || inv.status === "cancelling") && inv.displayStatus !== "paid" ? (
             <section className="card grid gap-2 p-4">
               <h2 className="flex items-center gap-2 font-display text-xl"><Loader size={26} state="receiving" label="Waiting for payment" />Status</h2>
-              <p className="text-sm text-muted">Waiting for payment. Marked paid automatically once the payment is final on chain (5 blocks).</p>
-              <button type="button" className="btn btn-danger btn-small" disabled={busy} onClick={() => void cancel()}>Cancel invoice</button>
+              <p className="text-sm text-muted">
+                {inv.status === "cancelling"
+                  ? "Cancellation submitted. Until it is final on chain (5 blocks) the invoice can still be paid."
+                  : inv.pendingPayTxHash
+                    ? "A payment was submitted. Marked paid once it is final on chain (5 blocks)."
+                    : "Waiting for payment. Marked paid automatically once the payment is final on chain (5 blocks)."}
+              </p>
+              {inv.lastSyncError ? <Alert>{inv.lastSyncError}</Alert> : null}
+              {isMerchant && inv.status === "issued" ? (
+                <>
+                  <WalletFix expected={inv.from.address} />
+                  <button type="button" className="btn btn-danger btn-small" disabled={busy || cancelBusy} onClick={() => void cancelOnchain()} data-testid="cancel-onchain">
+                    {cancelBusy ? <Loader size={18} label="Cancelling" /> : null}
+                    {canceller.phase === "signing" ? "Confirm in your wallet…" : canceller.phase === "mining" ? "Cancelling on chain…" : canceller.phase === "confirming" ? "Waiting for confirmations…" : "Cancel invoice"}
+                  </button>
+                  <p className="text-xs text-muted">Cancelling is an on-chain transaction from your wallet (a small tQDAY fee). After it, the contract refuses any payment.</p>
+                </>
+              ) : (
+                <button type="button" className="btn btn-ghost btn-small" disabled={busy} onClick={() => void resync()}>Check again</button>
+              )}
+              {canceller.hash ? <a className="break-all font-mono text-xs text-teal underline" href={`https://explorer-test.qday.info/tx/${canceller.hash}`} target="_blank" rel="noreferrer">{canceller.hash}</a> : null}
+              {canceller.error ? <Alert>{canceller.error}</Alert> : null}
               {error ? <Alert>{error}</Alert> : null}
+            </section>
+          ) : null}
+          {inv.status === "cancelled" && inv.cancelTxHash ? (
+            <section className="card grid gap-2 p-4">
+              <h2 className="font-display text-xl">Cancelled on chain</h2>
+              <a className="break-all font-mono text-xs text-teal underline" href={`https://explorer-test.qday.info/tx/${inv.cancelTxHash}`} target="_blank" rel="noreferrer">{inv.cancelTxHash}</a>
             </section>
           ) : null}
         </aside>
@@ -257,8 +356,15 @@ function activityText(item: ActivityItem) {
       return inv.to ? `You billed ${whoLabel(inv.to)}` : "You created a pay link";
     case "invoice_received":
       return `${whoLabel(inv.from)} billed you`;
-    case "payment_received":
-      return inv.to ? `${whoLabel(inv.to)} paid you` : "Your pay link was paid";
+    case "invoice_draft":
+      return inv.to ? `Draft for ${whoLabel(inv.to)} (not sent)` : "Pay link draft (not sent)";
+    case "invoice_cancelled":
+      return `You cancelled ${inv.number}`;
+    case "payment_received": {
+      // Attribution comes from the Paid event: who actually paid, not who was billed.
+      const payer = inv.paidBy ?? inv.to;
+      return payer ? `${whoLabel(payer)} paid you` : "Your pay link was paid";
+    }
     case "payment_sent":
       return `You paid ${whoLabel(inv.from)}`;
   }
@@ -270,7 +376,7 @@ function ActivityList({ items, onOpen, linkMode = false }: { items: ActivityItem
       {items.map((item) => {
         const incoming = item.kind === "payment_received" || item.kind === "invoice_received";
         const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
-        const counterpart = item.kind === "invoice_sent" || item.kind === "payment_received" ? item.invoice.to : item.invoice.from;
+        const counterpart = item.kind === "payment_received" ? item.invoice.paidBy ?? item.invoice.to : item.kind === "invoice_sent" || item.kind === "invoice_draft" || item.kind === "invoice_cancelled" ? item.invoice.to : item.invoice.from;
         const body = (
           <>
             <span className={`grid h-9 w-9 place-content-center rounded-full ${item.kind.startsWith("payment") ? "bg-emerald text-on-emerald" : "bg-raised text-ink"}`}>
@@ -582,6 +688,13 @@ export function SettingsPage() {
             </div>
           </div>
           {claimed ? <p role="status" className="rounded-xl bg-raised px-3 py-2 text-sm">You’re now <strong>@{claimed}</strong>. People can bill and pay you by that name.</p> : null}
+          {mine ? (
+            <p className="text-xs text-muted" data-testid="identity-level">
+              {p.identity?.level === "business_verified"
+                ? `Verified business${p.identity.businessName ? `: ${p.identity.businessName}` : ""}.`
+                : `Wallet verified (${p.identity?.walletProof === "signature" ? "one-time signed claim" : "wallet sign-in"}). Business identity: not verified. Business review is not available yet.`}
+            </p>
+          ) : null}
           {mine && !p.canChangeNow ? (
             <p className="text-sm text-muted">You can change your username again on {new Date(p.nextChangeAt!).toLocaleDateString()}.</p>
           ) : (

@@ -205,8 +205,11 @@ step existed. The payer's exact approve [`0x963e01ce…8488`](https://explorer-t
 invoice was cancelled. The finding became the fix: sending now publishes the terms, and the payer card keeps Pay
 disabled until they exist. The 20,000 allowance from that approve was consumed by the paid invoice.
 
-The network fee estimate is an upper bound. It uses `eth_gasPrice` (1 gwei on this RPC) × (60k approve + 150k pay) ×
-1.2. The real pay used 94,967 gas at about 20,001 wei, so the actual fee was far below the estimate.
+The network fee shown is an **estimate, not a guaranteed maximum** (corrected after the 10 Dec audit). When the payer's
+allowance is already in place the server simulates the exact `pay` call (`eth_estimateGas`) and labels the figure
+"simulation"; otherwise it assumes 60k approve + 150k pay gas. Both use `eth_gasPrice` × 1.2. Gas price can rise between
+the estimate and inclusion, so the wallet's own confirmation screen is the authority. On 9 Dec the real pay used
+94,967 gas at about 20,001 wei, well below the assumed estimate.
 
 Screenshots: `docs/screenshots/ux-home.png`, `ux-create-with-preview.png`, `ux-success.png`, `ux-payer-card.png`,
 `ux-receipt.png`, `ux-invoice-list.png`, `ux-invoice-list-paid.png`, `ux-received-list.png`, `ux-activity-drawer.png`,

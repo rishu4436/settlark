@@ -6,7 +6,7 @@ import { api } from "./http";
 
 export type Who = { address: string; handle: string | null };
 
-export type DisplayStatus = "draft" | "sent" | "paid" | "overdue" | "cancelled";
+export type DisplayStatus = "draft" | "sending" | "sent" | "pending" | "paid" | "overdue" | "cancelling" | "cancelled";
 
 export type WalletInvoice = {
   id: string;
@@ -26,7 +26,18 @@ export type WalletInvoice = {
   txHash: string | null;
   explorer: string | null;
   from: Who;
+  /** Intended payer named on the invoice. */
   to: Who | null;
+  /** Wallet that actually paid (from the Paid event). */
+  paidBy: Who | null;
+  /** Payer wallet bound on chain; null = anyone with the link. */
+  restrictedTo: string | null;
+  expectedPayer: string;
+  detailsPublic: boolean;
+  publishTxHash: string | null;
+  cancelTxHash: string | null;
+  pendingPayTxHash: string | null;
+  lastSyncError: string | null;
   publicPath: string;
   paymentId: string | null;
   paymentRef: string | null;
@@ -43,6 +54,7 @@ export type Profile = {
   changedAt: string | null;
   nextChangeAt: string | null;
   canChangeNow: boolean;
+  identity?: { level: "unverified" | "wallet_verified" | "business_verified"; walletProof: string | null; businessVerifiedAt: string | null; businessName: string | null; note: string };
   prefs: { acceptedTokens: string[]; defaultNote: string; senderName: string; senderDetails: string };
   supportedTokens: string[];
 };
@@ -59,7 +71,7 @@ export type RecentRecipient = { address: string; handle: string | null; lastAt: 
 
 export type ActivityItem = {
   id: string;
-  kind: "invoice_sent" | "invoice_received" | "payment_received" | "payment_sent";
+  kind: "invoice_sent" | "invoice_draft" | "invoice_received" | "invoice_cancelled" | "payment_received" | "payment_sent";
   at: string;
   invoice: WalletInvoice;
 };
@@ -76,6 +88,8 @@ export type FeeEstimate = {
   steps: number;
   needsApproval: boolean;
   source: string;
+  basis?: "simulation" | "assumed";
+  guaranteed?: false;
   label: string;
 };
 
@@ -114,10 +128,11 @@ export function useResolve(raw: string) {
   });
 }
 
-export function useFeeEstimate(amount: string | null | undefined, payer?: string | null) {
+export function useFeeEstimate(amount: string | null | undefined, payer?: string | null, pay?: { paymentId: string | null; merchant: string | null; termsHash: string | null }) {
+  const extra = pay?.paymentId && pay.merchant && pay.termsHash ? `&paymentId=${pay.paymentId}&merchant=${pay.merchant}&termsHash=${pay.termsHash}` : "";
   return useQuery({
-    queryKey: ["fees", amount, payer ?? ""],
-    queryFn: () => api<FeeEstimate>(`/api/v1/fees/estimate?amount=${amount}${payer ? `&payer=${payer}` : ""}`),
+    queryKey: ["fees", amount, payer ?? "", extra],
+    queryFn: () => api<FeeEstimate>(`/api/v1/fees/estimate?amount=${amount}${payer ? `&payer=${payer}` : ""}${extra}`),
     enabled: Boolean(amount && /^\d+$/.test(amount) && amount !== "0"),
     staleTime: 30_000,
   });

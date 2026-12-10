@@ -32,7 +32,10 @@ export function invoiceTotals(lines: InvoiceLineInput[], opts: { discount?: bigi
 /**
  * What the payer will spend, shown upfront on the pay card: the invoice total in tUSD8 (SETTLARK charges no platform
  * fee on direct invoice payments) plus the network fee in tQDAY for the approve (only if allowance is short) and pay
- * transactions, using a buffered gas estimate.
+ * transactions. The network fee is an ESTIMATE, never a guaranteed maximum: gas used and the gas price can change between
+ * the quote and the block that includes the transaction. When the RPC can simulate the payer's call (eth_estimateGas),
+ * that figure is used; otherwise measured typical gas is assumed. Both get a 20% headroom so the shown figure is
+ * usually above the real fee, but the wallet's own confirmation screen is the final word.
  */
 export type PayerFeeQuote = {
   amount: bigint; // tUSD8 base units the payer sends
@@ -42,17 +45,19 @@ export type PayerFeeQuote = {
   gasPriceWei: bigint;
   networkFeeWei: bigint; // tQDAY wei
   steps: number; // wallet signatures needed
+  basis: "simulation" | "assumed"; // where gasUnits came from
 };
 
 export const GAS_APPROVE = 60_000n; // tUSD8 approve measured on Aevum: 55,568 gas
 export const GAS_CHECKOUT_PAY = 150_000n; // forge gas report max for pay() was 142,885 (cold storage)
 export const GAS_BUFFER_BPS = 12_000n; // +20%
 
-export function payerFeeQuote(input: { amount: bigint; platformFee?: bigint; gasPriceWei: bigint; needsApproval: boolean }): PayerFeeQuote {
+export function payerFeeQuote(input: { amount: bigint; platformFee?: bigint; gasPriceWei: bigint; needsApproval: boolean; simulatedGas?: bigint | null }): PayerFeeQuote {
   if (input.amount <= 0n) throw new Error("Amount must be positive");
   if (input.gasPriceWei < 0n) throw new Error("Gas price cannot be negative");
   const platformFee = input.platformFee ?? 0n;
-  const rawGas = (input.needsApproval ? GAS_APPROVE : 0n) + GAS_CHECKOUT_PAY;
+  const simulated = input.simulatedGas && input.simulatedGas > 0n ? input.simulatedGas : null;
+  const rawGas = simulated ?? (input.needsApproval ? GAS_APPROVE : 0n) + GAS_CHECKOUT_PAY;
   const gasUnits = (rawGas * GAS_BUFFER_BPS + 9_999n) / 10_000n;
   return {
     amount: input.amount,
@@ -62,6 +67,7 @@ export function payerFeeQuote(input: { amount: bigint; platformFee?: bigint; gas
     gasPriceWei: input.gasPriceWei,
     networkFeeWei: gasUnits * input.gasPriceWei,
     steps: input.needsApproval ? 2 : 1,
+    basis: simulated ? "simulation" : "assumed",
   };
 }
 
@@ -70,12 +76,43 @@ export function defaultDueDate(from: Date, days = 30): Date {
   return new Date(from.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-export type InvoiceDisplayStatus = "draft" | "sent" | "paid" | "overdue" | "cancelled";
+export type InvoiceDisplayStatus = "draft" | "sending" | "sent" | "pending" | "paid" | "overdue" | "cancelling" | "cancelled";
 
-export function invoiceDisplayStatus(status: string, dueAt: Date | string | null, now: number): InvoiceDisplayStatus {
+/**
+ * Stored invoice states. An invoice is only "issued" (sent, visible to the payer) once its terms are verified on chain.
+ *   draft       saved privately; awaiting the creator's wallet signature (Checkout.create)
+ *   publishing  create tx submitted; waiting for the receipt and an on-chain read that matches the record
+ *   issued      terms verified on chain; payable
+ *   cancelling  Checkout.cancel tx submitted; still payable on chain until it is final
+ *   cancelled   cancelled on chain (or a draft that never reached the chain)
+ *   paid        canonical Paid event verified (terminal)
+ */
+export type InvoiceState = "draft" | "publishing" | "issued" | "cancelling" | "cancelled" | "paid";
+
+export const INVOICE_TRANSITIONS: Readonly<Record<InvoiceState, readonly InvoiceState[]>> = {
+  draft: ["publishing", "issued", "cancelled"],
+  // Back to draft when the create tx reverted or was dropped; issued when the chain shows the terms.
+  publishing: ["draft", "issued", "paid", "cancelled"],
+  issued: ["cancelling", "cancelled", "paid"],
+  // Back to issued when the cancel tx reverted or was dropped; paid if a payment landed first.
+  cancelling: ["issued", "cancelled", "paid"],
+  cancelled: [],
+  paid: [],
+};
+
+export function invoiceTransitionAllowed(from: string, to: InvoiceState): boolean {
+  if (from === to) return true;
+  const next = INVOICE_TRANSITIONS[from as InvoiceState];
+  return Boolean(next && next.includes(to));
+}
+
+export function invoiceDisplayStatus(status: string, dueAt: Date | string | null, now: number, opts: { paymentPending?: boolean } = {}): InvoiceDisplayStatus {
   if (status === "paid") return "paid";
   if (status === "cancelled") return "cancelled";
   if (status === "draft") return "draft";
+  if (status === "publishing") return "sending";
+  if (status === "cancelling") return "cancelling";
+  if (opts.paymentPending) return "pending";
   const due = dueAt ? new Date(dueAt).getTime() : null;
   if (due !== null && Number.isFinite(due) && due < now) return "overdue";
   return "sent";

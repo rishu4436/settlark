@@ -36,7 +36,8 @@ import { getDb, schema } from "@settlark/db";
 import { randomToken, sha256, signValue, safeEqual } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { handleRest } from "./rest";
-import { handlesFor, handleWallet, publishExpiryOf } from "./wallet";
+import { handlesFor, handleWallet, identitiesFor, onchainView, publishExpiryOf, sessionWallet } from "./wallet";
+import { cancelDraft, checkoutClient, markPaymentSubmitted, syncInvoice } from "./invoice-lifecycle";
 import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
 import { orgFor } from "./authz";
@@ -362,12 +363,13 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       reference,
       detailsHash: sha256Hex(canonicalJson({ memo: invoice.memo, number: invoice.number, lines: lines.map((l) => ({ d: l.description, q: l.quantity, u: l.unitPrice })).sort((a, b) => (a.d < b.d ? -1 : 1)) })),
     });
+    // Terms are prepared but the invoice stays a DRAFT: it becomes "issued" only once the merchant wallet publishes
+    // them with Checkout.create and SETTLARK reads the same terms back from chain (POST public/invoices/:token/sync).
     await db().update(schema.invoices).set({
-      status: "issued",
-      issuedAt: new Date(),
       paymentId,
       paymentRef,
       termsHash,
+      creatorAddress: merchant,
     }).where(and(eq(schema.invoices.id, invoice.id), eq(schema.invoices.status, "draft")));
     await credit({ userId: session.userId, mission: "first_issued_invoice", eventKey: `invoice:${invoice.id}`, seasonId: GENESIS });
     return json({
@@ -382,14 +384,20 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "POST" && path[0] === "invoices" && path[2] === "cancel") {
+    // Never DB-only for an invoice that exists on chain: drafts are discarded, published invoices need Checkout.cancel.
     const session = await requireCsrf(request);
     const membership = await orgFor(request, session.userId, "commerce.write");
-    const [invoice] = await db().select().from(schema.invoices).where(eq(schema.invoices.id, path[1]!)).limit(1);
-    if (!invoice || invoice.orgId !== membership.orgId) throw new HttpError("Invoice not found", 404, "not_found");
-    if (invoice.status === "paid") throw new HttpError("A paid invoice cannot be cancelled");
-    if (invoice.status === "cancelled") throw new HttpError("Invoice is already cancelled");
-    await db().update(schema.invoices).set({ status: "cancelled" }).where(eq(schema.invoices.id, invoice.id));
-    return json({ status: "cancelled" });
+    const [found] = await db().select().from(schema.invoices).where(eq(schema.invoices.id, path[1]!)).limit(1);
+    if (!found || found.orgId !== membership.orgId) throw new HttpError("Invoice not found", 404, "not_found");
+    if (found.status === "paid") throw new HttpError("A paid invoice cannot be cancelled");
+    if (found.status === "cancelled") throw new HttpError("Invoice is already cancelled");
+    const invoice = found.paymentId ? (await syncInvoice(found, publishExpiryOf(found.dueAt))).invoice : found;
+    if (invoice.status === "draft") {
+      await cancelDraft(invoice);
+      return json({ status: "cancelled", onchain: false });
+    }
+    const { checkout, chainId: cid } = checkoutClient();
+    throw new HttpError("This invoice is live on chain. Cancel it with the merchant wallet (Checkout.cancel), then sync.", 409, "onchain_cancel_required", { paymentId: invoice.paymentId, checkout, chainId: cid, status: invoice.status });
   }
 
   if (method === "POST" && route === "auth/email/verify") {
@@ -412,40 +420,91 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     return json({ verified: true, channel: "dev_outbox", delivered: false });
   }
 
+  if (method === "POST" && path[0] === "public" && path[1] === "invoices" && path[2] && path[3] === "sync" && path.length === 4) {
+    // Anyone holding the unguessable link may ask SETTLARK to re-read the chain; it only ever follows chain truth.
+    await rateLimit(request, "payments.confirm");
+    const [invoice] = await db().select().from(schema.invoices).where(eq(schema.invoices.publicToken, path[2])).limit(1);
+    if (!invoice) throw new HttpError("Invoice not found", 404, "not_found");
+    const result = await syncInvoice(invoice, publishExpiryOf(invoice.dueAt));
+    return json({ status: result.invoice.status, changed: result.changed, note: result.note ?? null, onchain: result.onchain ? onchainView(result.onchain) : null });
+  }
+
+  if (method === "POST" && path[0] === "public" && path[1] === "invoices" && path[2] && path[3] === "payment-submitted" && path.length === 4) {
+    await rateLimit(request, "payments.confirm");
+    const body = await readJson(request);
+    const txHash = textField(body, "txHash", 80) as Hex;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new HttpError("Invalid transaction hash");
+    const [invoice] = await db().select().from(schema.invoices).where(eq(schema.invoices.publicToken, path[2])).limit(1);
+    if (!invoice) throw new HttpError("Invoice not found", 404, "not_found");
+    const next = await markPaymentSubmitted(invoice, txHash);
+    return json({ status: next.status, pendingPayTxHash: next.pendingPayTxHash });
+  }
+
   if (method === "GET" && path[0] === "public" && path[1] === "invoices" && path[2]) {
     await rateLimit(request, "public.read");
     const [invoice] = await db().select().from(schema.invoices).where(eq(schema.invoices.publicToken, path[2])).limit(1);
     if (!invoice) throw new HttpError("Invoice not found", 404, "not_found");
-    const lines = await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, invoice.id));
+    // Privacy: recipient-specific invoices keep items, notes, sender details and the payer's identity private unless
+    // the creator chose to share them. Only the creator, the billed wallet or the wallet that paid (signed in) see them.
+    const session = await readSession(request);
+    const viewer = session ? await sessionWallet(session.userId).catch(() => null) : null;
+    const isParty = Boolean(viewer && (viewer === invoice.creatorAddress || viewer === invoice.recipient || viewer === invoice.payerAddress || viewer === invoice.paidByAddress));
+    const full = invoice.detailsPublic || isParty;
+    const handles = await handlesFor(full ? [invoice.recipient, invoice.payerAddress, invoice.paidByAddress] : [invoice.recipient]);
+    const identities = await identitiesFor([invoice.recipient]);
+    const common = {
+      id: invoice.id,
+      number: invoice.number,
+      status: invoice.status,
+      amount: invoice.amount,
+      recipient: invoice.recipient,
+      chainId: invoice.chainId,
+      paymentId: invoice.paymentId,
+      termsHash: invoice.termsHash,
+      publishExpiry: publishExpiryOf(invoice.dueAt),
+      dueAt: invoice.dueAt,
+      txHash: invoice.txHash,
+      paidAt: invoice.paidAt,
+      pendingPayTxHash: invoice.pendingPayTxHash,
+      // On-chain payer binding is public on chain anyway; the UI uses it to stop a wrong wallet before it signs.
+      restrictedTo: invoice.expectedPayer,
+      acceptedTokens: invoice.acceptedTokens ?? ["tUSD8"],
+      explorer: invoice.txHash ? explorerTx(invoice.chainId, invoice.txHash as Hex) : null,
+      merchantIdentity: identities[getAddress(invoice.recipient)] ?? "unverified",
+    };
     return json({
-      invoice: {
-        id: invoice.id,
-        number: invoice.number,
-        status: invoice.status,
-        amount: invoice.amount,
-        recipient: invoice.recipient,
-        chainId: invoice.chainId,
-        memo: invoice.memo,
-        paymentId: invoice.paymentId,
-        paymentRef: invoice.paymentRef,
-        termsHash: invoice.termsHash,
-        publishExpiry: publishExpiryOf(invoice.dueAt),
-        creatorAddress: invoice.creatorAddress,
-        dueAt: invoice.dueAt,
-        txHash: invoice.txHash,
-        paidAt: invoice.paidAt,
-        createdAt: invoice.createdAt,
-        payerAddress: invoice.payerAddress,
-        subtotal: invoice.subtotal ?? invoice.amount,
-        discount: invoice.discount,
-        taxBps: invoice.taxBps,
-        senderName: invoice.senderName,
-        senderDetails: invoice.senderDetails,
-        acceptedTokens: invoice.acceptedTokens ?? ["tUSD8"],
-        explorer: invoice.txHash ? explorerTx(invoice.chainId, invoice.txHash as Hex) : null,
-      },
-      handles: await handlesFor([invoice.recipient, invoice.payerAddress]),
-      lines,
+      invoice: full
+        ? {
+            ...common,
+            memo: invoice.memo,
+            paymentRef: invoice.paymentRef,
+            creatorAddress: invoice.creatorAddress,
+            createdAt: invoice.createdAt,
+            payerAddress: invoice.payerAddress,
+            paidByAddress: invoice.paidByAddress,
+            subtotal: invoice.subtotal ?? invoice.amount,
+            discount: invoice.discount,
+            taxBps: invoice.taxBps,
+            senderName: invoice.senderName,
+            senderDetails: invoice.senderDetails,
+            redacted: false,
+          }
+        : {
+            ...common,
+            memo: "",
+            createdAt: invoice.createdAt,
+            payerAddress: null,
+            paidByAddress: null,
+            subtotal: invoice.amount,
+            discount: "0",
+            taxBps: 0,
+            senderName: null,
+            senderDetails: null,
+            redacted: true,
+          },
+      viewer: viewer ? { address: viewer, party: isParty } : null,
+      handles,
+      lines: full ? await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, invoice.id)) : [],
       checkout: process.env.NEXT_PUBLIC_CHECKOUT_ADDRESS || null,
       token: process.env.NEXT_PUBLIC_TUSD8_ADDRESS || TUSD8_ADDRESS,
     });
@@ -505,8 +564,13 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
         : (await db().select().from(schema.checkouts).where(eq(schema.checkouts.id, id)).limit(1))[0];
       if (!record?.paymentId || !record.termsHash) throw new HttpError("Record is not payable", 404, "not_found");
       expectation = { event: "Paid", paymentId: record.paymentId as Hex, merchant: record.recipient, amount: BigInt(record.amount), termsHash: record.termsHash as Hex };
+      const bound = kind === "invoice" ? (record as typeof schema.invoices.$inferSelect).expectedPayer : null;
       apply = async () => {
-        if (kind === "invoice") await db().update(schema.invoices).set({ status: "paid", paidAt: new Date(), txHash }).where(eq(schema.invoices.id, id));
+        // Attribution: the actual paying wallet comes from the canonical Paid event, stored apart from the billed payer.
+        const paid = decodedLogs.find((log) => verifyEvent(log, expectation).ok);
+        const actualPayer = paid ? getAddress(String(paid.args.payer)) : null;
+        if (bound && actualPayer && actualPayer !== getAddress(bound)) throw new HttpError("Paid by a wallet other than the one this invoice is bound to", 422, "mismatch");
+        if (kind === "invoice") await db().update(schema.invoices).set({ status: "paid", paidAt: new Date(), txHash, paidByAddress: actualPayer, pendingPayTxHash: null }).where(eq(schema.invoices.id, id));
         else await db().update(schema.checkouts).set({ status: "paid", txHash }).where(eq(schema.checkouts.id, id));
       };
     } else {

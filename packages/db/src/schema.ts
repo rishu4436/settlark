@@ -171,7 +171,20 @@ export const invoices = pgTable("invoices", {
   acceptedTokens: jsonb("accepted_tokens").$type<string[]>(),
   senderName: text("sender_name"),
   senderDetails: text("sender_details"),
-});
+  // Lifecycle (0005): the payer wallet bound on chain (null = open link, OPEN_PAYER), who actually paid (from the Paid
+  // event), publication/cancellation tx hashes for recovery, a client idempotency key, and the privacy switch.
+  expectedPayer: text("expected_payer"),
+  paidByAddress: text("paid_by_address"),
+  idempotencyKey: text("idempotency_key"),
+  publishTxHash: text("publish_tx_hash"),
+  publishSubmittedAt: ts("publish_submitted_at"),
+  cancelTxHash: text("cancel_tx_hash"),
+  cancelSubmittedAt: ts("cancel_submitted_at"),
+  pendingPayTxHash: text("pending_pay_tx_hash"),
+  pendingPaySubmittedAt: ts("pending_pay_submitted_at"),
+  lastSyncError: text("last_sync_error"),
+  detailsPublic: boolean("details_public").notNull().default(true),
+}, (t) => [uniqueIndex("invoices_creator_idempotency").on(t.creatorAddress, t.idempotencyKey)]);
 
 export const invoiceLines = pgTable("invoice_lines", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -349,6 +362,9 @@ export const jobs = pgTable(
     lastError: text("last_error"),
     runAfter: ts("run_after").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
+    // Dead-job recovery (0005): when it died, and how many times it was put back (capped by the worker).
+    deadAt: ts("dead_at"),
+    requeues: integer("requeues").notNull().default(0),
   },
   (t) => [uniqueIndex("jobs_idempotency").on(t.idempotencyKey)],
 );
@@ -661,9 +677,27 @@ export const usernames = pgTable(
     userId: uuid("user_id").references(() => users.id),
     claimedAt: ts("claimed_at").notNull().defaultNow(),
     changedAt: ts("changed_at"),
+    /** How wallet ownership was proven: "signature" (one-time, domain-bound claim) or "session" (SIWE sign-in). */
+    proof: text("proof"),
+    /** Real-world business identity review. Separate from wallet ownership; null until reviewed. */
+    businessVerifiedAt: ts("business_verified_at"),
+    businessName: text("business_name"),
   },
   (t) => [uniqueIndex("usernames_handle_unique").on(t.handle)],
 );
+
+/** One-time, domain-bound nonces for username claim signatures. consumed_at flips once; replays fail. */
+export const usernameClaimNonces = pgTable("username_claim_nonces", {
+  nonce: text("nonce").primaryKey(),
+  address: text("address").notNull(),
+  handle: text("handle").notNull(),
+  domain: text("domain").notNull(),
+  chainId: integer("chain_id").notNull(),
+  message: text("message").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  expiresAt: ts("expires_at").notNull(),
+  consumedAt: ts("consumed_at"),
+});
 
 /** A handle given up by a wallet stays reserved for that wallet until hold_until. */
 export const usernameReleases = pgTable("username_releases", {

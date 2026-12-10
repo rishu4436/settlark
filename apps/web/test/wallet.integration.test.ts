@@ -108,15 +108,32 @@ describe.skipIf(!enabled)("wallet-first API (real handler + Postgres)", () => {
     expect(profile.body).toMatchObject({ handle: "nova_studio", canChangeNow: true });
   });
 
-  it("claims by EIP-191 signature and rejects forged or replayed-for-another-wallet signatures", async () => {
-    const message = handleClaimMessage({ handle: "river", address: SIGNER.address, chainId: 31337, issuedAt: new Date().toISOString() });
+  it("claims by a one-time, domain-bound signature and rejects forged, replayed, foreign-domain and legacy claims", async () => {
+    const issued = await call(null, "GET", `usernames/claim-message?handle=river&address=${SIGNER.address}`);
+    const message = String(issued.body.message);
+    expect(message.startsWith("localhost:3000 wants you to claim a SETTLARK username")).toBe(true);
+    expect(message).toMatch(/^Nonce: [0-9a-f]{32}$/m);
+    expect(message).toMatch(/^URI: http:\/\/localhost:3000$/m);
     const forged = await OUTSIDER.signMessage({ message });
     expect((await call(null, "POST", "usernames/claim", { message, signature: forged })).status).toBe(401);
-    const stale = handleClaimMessage({ handle: "river", address: SIGNER.address, chainId: 31337, issuedAt: new Date(Date.now() - 3_600_000).toISOString() });
-    expect((await call(null, "POST", "usernames/claim", { message: stale, signature: await SIGNER.signMessage({ message: stale }) })).status).toBe(401);
-    const ok = await call(null, "POST", "usernames/claim", { message, signature: await SIGNER.signMessage({ message }) });
+    // A message the server never issued (self-made nonce) is refused even with a valid signature.
+    const selfMade = message.replace(/^Nonce: .*$/m, "Nonce: 0123456789abcdef0123456789abcdef");
+    const selfMadeRes = await call(null, "POST", "usernames/claim", { message: selfMade, signature: await SIGNER.signMessage({ message: selfMade }) });
+    expect(selfMadeRes.body.code).toBe("nonce");
+    // A message bound to another site is refused.
+    const foreign = handleClaimMessage({ domain: "evil.example", uri: "https://evil.example", handle: "river", address: SIGNER.address, chainId: 31337, nonce: "0123456789abcdef0123456789abcdef", issuedAt: new Date().toISOString(), expirationTime: new Date(Date.now() + 300_000).toISOString() });
+    expect((await call(null, "POST", "usernames/claim", { message: foreign, signature: await SIGNER.signMessage({ message: foreign }) })).status).toBe(401);
+    // The pre-audit format (no nonce, no domain) is no longer accepted.
+    const legacy = ["SETTLARK username claim", "Handle: @river", `Wallet: ${SIGNER.address}`, "Chain ID: 31337", `Issued At: ${new Date().toISOString()}`, "This signature only links the handle to this wallet. It does not move tokens."].join("\n");
+    expect((await call(null, "POST", "usernames/claim", { message: legacy, signature: await SIGNER.signMessage({ message: legacy }) })).status).toBe(400);
+    const signature = await SIGNER.signMessage({ message });
+    const ok = await call(null, "POST", "usernames/claim", { message, signature });
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ handle: "river", address: SIGNER.address });
+    // Replay of the exact same, valid signature fails: the nonce was consumed.
+    const replay = await call(null, "POST", "usernames/claim", { message, signature });
+    expect(replay.status).toBe(401);
+    expect(replay.body.code).toBe("replay");
   });
 
   it("allows one change per cooldown and holds the old handle for its previous wallet", async () => {
@@ -134,6 +151,8 @@ describe.skipIf(!enabled)("wallet-first API (real handler + Postgres)", () => {
 
   it("resolves @username and addresses both ways, and flags unknown and invalid input", async () => {
     expect((await call(null, "GET", "usernames/resolve?q=%40River")).body).toEqual({ kind: "username", address: SIGNER.address, handle: "river" });
+    const profile = await call(payer, "GET", "me/profile");
+    expect(profile.body.identity).toMatchObject({ level: "wallet_verified", walletProof: "signature", businessVerifiedAt: null });
     expect((await call(null, "GET", `usernames/resolve?q=${SIGNER.address.toLowerCase()}`)).body).toEqual({ kind: "address", address: SIGNER.address, handle: "river" });
     expect((await call(null, "GET", "usernames/resolve?q=%40nobody_here")).body).toEqual({ kind: "unknown_username", handle: "nobody_here" });
     expect((await call(null, "GET", "usernames/resolve?q=0x123")).body.kind).toBe("invalid");
@@ -141,6 +160,8 @@ describe.skipIf(!enabled)("wallet-first API (real handler + Postgres)", () => {
 
   it("sends an invoice to @username, lists it under Sent and Received, and exposes it publicly with totals", async () => {
     const sent = await call(merchant, "POST", "invoices/send", {
+      idempotencyKey: "test-key-0001",
+      detailsPublic: true,
       to: "@river",
       lines: [{ description: "Logo design", quantity: "2", amount: "0.02" }, { description: "Revisions", quantity: "1", amount: "0.01" }],
       discount: "0.005",
@@ -151,7 +172,11 @@ describe.skipIf(!enabled)("wallet-first API (real handler + Postgres)", () => {
     expect(sent.status).toBe(200);
     // subtotal 0.05, discount 0.005 -> 0.045, tax 10% -> 0.0045, total 0.0495 tUSD8
     expect(sent.body.totals).toMatchObject({ subtotal: "50000", discount: "5000", tax: "4500", total: "49500" });
-    expect(sent.body.invoice).toMatchObject({ status: "issued", displayStatus: "sent", amount: "49500" });
+    // A draft until the creator's wallet publishes; the payer does not see it yet.
+    expect(sent.body.invoice).toMatchObject({ status: "draft", displayStatus: "draft", amount: "49500", expectedPayer: SIGNER.address });
+    expect((await call(payer, "GET", "invoices/received")).body.invoices).toHaveLength(0);
+    // Simulate the on-chain publication this test has no chain for (lifecycle.integration.test.ts covers it on anvil).
+    await sql`update invoices set status = 'issued', issued_at = now() where id = ${sent.body.invoice.id}`;
     expect(sent.body.invoice.from).toEqual({ address: merchant.address, handle: "nova_works" });
     expect(sent.body.invoice.to).toEqual({ address: SIGNER.address, handle: "river" });
     expect(sent.body.invoice.paymentId).toMatch(/^0x[0-9a-f]{64}$/);
@@ -179,10 +204,10 @@ describe.skipIf(!enabled)("wallet-first API (real handler + Postgres)", () => {
   });
 
   it("rejects unknown usernames, self-billing, empty totals and unsupported tokens", async () => {
-    const base = { lines: [{ description: "x", quantity: "1", amount: "0.01" }] };
+    const base = { lines: [{ description: "x", quantity: "1", amount: "0.01" }], idempotencyKey: `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     expect((await call(merchant, "POST", "invoices/send", { ...base, to: "@ghost_user" })).body.code).toBe("unknown_username");
     expect((await call(merchant, "POST", "invoices/send", { ...base, to: merchant.address })).status).toBe(400);
-    expect((await call(merchant, "POST", "invoices/send", { to: "@river", lines: [{ description: "x", quantity: "1", amount: "0" }] })).status).toBe(400);
+    expect((await call(merchant, "POST", "invoices/send", { to: "@river", idempotencyKey: "zero-total-1", lines: [{ description: "x", quantity: "1", amount: "0" }] })).status).toBe(400);
     expect((await call(merchant, "POST", "invoices/send", { ...base, to: "@river", acceptedTokens: ["USDC"] })).status).toBe(400);
     const link = await call(merchant, "POST", "invoices/send", { ...base, openLink: true });
     expect(link.status).toBe(200);

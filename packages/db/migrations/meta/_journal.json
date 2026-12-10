@@ -36,6 +36,13 @@
       "when": 1796865947705,
       "tag": "0004_wallet_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796871454586,
+      "tag": "0005_lifecycle_privacy_nonces",
+      "breakpoints": true
     }
   ]
 }

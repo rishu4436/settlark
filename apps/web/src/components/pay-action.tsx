@@ -4,7 +4,8 @@ import { checkoutAbi, erc20Abi, explorerTx } from "@settlark/chain";
 import { useEffect, useState } from "react";
 import { useAccount, useChainId, useReadContract } from "wagmi";
 import { WalletPicker } from "@/components/wallet-picker";
-import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { readContract, simulateContract, writeContract } from "wagmi/actions";
+import { TxStillPending, txErrorText, waitForOutcome } from "@/lib/tx";
 import type { Hex } from "viem";
 import { asAddress, asBytes32 } from "@/lib/address";
 import { api, errorText, isPaymentConfirmed, type ConfirmBody } from "@/lib/http";
@@ -125,28 +126,35 @@ export function PayAction({
         setPhase("submitted");
         setTxHash(approveHash);
         setDetail("Approval submitted. Waiting for the receipt before pay.");
-        await waitForTransactionReceipt(wagmiConfig, { hash: approveHash });
+        const approved = await waitForOutcome(approveHash, knownChainId(targetChain));
+        if (approved.status !== "success") throw new Error("The allowance transaction failed on chain. Nothing was paid.");
       }
       setPhase("awaiting_signature");
       setDetail("Sign the checkout pay call.");
-      const hash = await writeContract(wagmiConfig, {
+      // Simulate first: a cancelled, paid, expired or wrong-wallet payment fails here with a clear reason.
+      const sim = await simulateContract(wagmiConfig, {
         address: checkout,
         abi: checkoutAbi,
         functionName: "pay",
         // pay() re-checks merchant, amount and terms on chain, so the payer cannot be switched to other terms.
         args: [payment, payee!, baseAmount, terms!],
+        account: address,
         chainId: knownChainId(targetChain),
       });
+      const hash = await writeContract(wagmiConfig, sim.request);
       setTxHash(hash);
       setPhase("submitted");
       setDetail("Payment submitted. Waiting for the receipt, then SETTLARK verification.");
-      await waitForTransactionReceipt(wagmiConfig, { hash });
+      const outcome = await waitForOutcome(hash, knownChainId(targetChain));
+      if (outcome.status !== "success") throw new Error("The payment transaction reverted on chain. No tUSD8 left your wallet.");
+      if (outcome.hash !== hash) setTxHash(outcome.hash);
       setPhase("confirming");
       setPollKey((value) => value + 1);
     } catch (reason) {
+      const text = reason instanceof TxStillPending ? reason.message : txErrorText(reason);
       setPhase("failed");
-      setDetail(errorText(reason));
-      setError(errorText(reason));
+      setDetail(text);
+      setError(text);
     }
   }
 

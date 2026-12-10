@@ -58,6 +58,16 @@ export function WhoTag({ who, size = 28, showAddress = false }: { who: Who | nul
 }
 
 export function StatusChip({ status }: { status: string }) {
-  const label = status === "sent" ? "Sent" : status === "paid" ? "Paid" : status === "overdue" ? "Overdue" : status === "cancelled" ? "Cancelled" : status === "draft" ? "Draft" : status;
-  return <span className={`chip chip-${status}`}>{label}</span>;
+  const labels: Record<string, string> = {
+    sent: "Sent",
+    paid: "Paid",
+    overdue: "Overdue",
+    cancelled: "Cancelled",
+    draft: "Not sent",
+    sending: "Sending…",
+    pending: "Payment pending",
+    cancelling: "Cancelling…",
+  };
+  const tone = status === "sending" || status === "pending" || status === "cancelling" ? "sent" : status;
+  return <span className={`chip chip-${tone}`}>{labels[status] ?? status}</span>;
 }
