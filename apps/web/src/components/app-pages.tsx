@@ -341,7 +341,9 @@ function Drawer({ item, onClose }: { item: ActivityItem; onClose: () => void }) 
           </button>
         </div>
         <p className="num text-4xl">{inv.amountDisplay} <span className="text-lg">tUSD8</span></p>
-        <StatusChip status={inv.displayStatus} />
+        <div className="justify-self-start">
+          <StatusChip status={inv.displayStatus} />
+        </div>
         <dl className="card grid gap-3 p-4 text-sm">
           <div className="grid gap-1"><dt className="text-muted">From</dt><dd><WhoTag who={inv.from} showAddress /></dd></div>
           <div className="grid gap-1"><dt className="text-muted">To</dt><dd><WhoTag who={inv.to} showAddress /></dd></div>

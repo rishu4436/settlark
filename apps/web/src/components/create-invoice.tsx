@@ -135,7 +135,7 @@ export function CreateInvoice() {
   const toWho = openLink ? null : isResolvedWallet(resolved.data) ? { address: resolved.data.address, handle: resolved.data.handle } : null;
   return (
     <>
-      <PageHead title={openLink ? "Request money" : "New invoice"} sub={openLink ? "Make a pay link anyone can settle from their wallet." : "Fill in the left side. The slip on the right is exactly what they’ll see."} />
+      <PageHead title={openLink ? "Request money" : "New invoice"} sub={openLink ? "Make a pay link anyone can settle from their wallet." : "Fill in the form. The slip next to it is exactly what they’ll see, updated as you type."} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <form
           className="grid content-start gap-5"
@@ -173,9 +173,9 @@ export function CreateInvoice() {
             {lines.map((line, index) => {
               const parsed = parsedLines[index]!;
               return (
-                <fieldset key={index} className="grid grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_auto] items-end gap-2">
+                <fieldset key={index} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_auto]">
                   <legend className="sr-only">Item {index + 1}</legend>
-                  <label className="grid gap-1 text-xs">
+                  <label className="col-span-3 grid gap-1 text-xs sm:col-span-1">
                     <span className={index === 0 ? "text-muted" : "sr-only"}>Item</span>
                     <input className="input" value={line.description} placeholder="What it’s for" maxLength={180} onChange={(e) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, description: e.target.value } : l)))} />
                   </label>

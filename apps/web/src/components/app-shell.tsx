@@ -128,9 +128,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         ))}
       </nav>
+      {pathname.startsWith("/app/invoices/new") ? null : (
       <Link href="/app/invoices/new" aria-label="New invoice" className="btn btn-primary fixed bottom-[4.6rem] right-4 z-40 h-14 w-14 rounded-full p-0 shadow-lg lg:hidden">
         <Plus aria-hidden className="h-6 w-6" />
       </Link>
+      )}
     </div>
   );
 }
