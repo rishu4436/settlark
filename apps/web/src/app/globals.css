@@ -463,3 +463,52 @@ body {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+/* ------------------------------------------------------------------ Rewards */
+.rw-hero {
+  color: var(--brand-platinum);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(84, 232, 174, 0.22), transparent 55%),
+    linear-gradient(160deg, var(--brand-forest), var(--brand-obsidian));
+  border: 1px solid rgba(84, 232, 174, 0.28);
+}
+.rw-kicker {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--brand-mint);
+}
+.rw-dim {
+  color: rgba(242, 255, 249, 0.72);
+}
+.rw-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: rgba(242, 255, 249, 0.14);
+  overflow: hidden;
+}
+.rw-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand-mint);
+  transition: width 0.4s ease;
+}
+.rw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.rw-chip:hover {
+  border-color: var(--emerald);
+}

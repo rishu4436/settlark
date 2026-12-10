@@ -158,3 +158,33 @@ export async function handleReward(sql: Sql, client: PublicClient, contracts: Wa
   }
   return risk.hold ? "award held for review" : "award credited";
 }
+
+/** An invoice that was published on chain earns the workspace owner "first_issued_invoice" once (idempotent). */
+export async function awardFirstIssuedInvoice(sql: Sql, invoiceId: string): Promise<string> {
+  const owner = await sql<{ user_id: string }[]>`
+    select org.owner_id as user_id from invoices i join organizations org on org.id = i.org_id where i.id = ${invoiceId} limit 1
+  `;
+  const userId = owner[0]?.user_id;
+  if (!userId) return "no owner";
+  const season = await openSeason(sql, "aevum");
+  const prior = await sql<{ mission: string; event_key: string }[]>`
+    select mission, event_key from points_ledger where user_id = ${userId} and season_id = ${season.id} and status in ('credited', 'pending')
+  `;
+  const eventKey = `invoice:${invoiceId}`;
+  const decision = decideAward({
+    mission: "first_issued_invoice",
+    userId,
+    eventKey,
+    seasonId: season.id,
+    alreadyAwardedMissions: [...new Set(prior.map((row) => row.mission as MissionKey))],
+    awardsForMission: prior.filter((row) => row.mission === "first_issued_invoice").length,
+    eventAlreadyUsedForPayment: false,
+  });
+  if (!decision.ok) return decision.reason;
+  await sql`
+    insert into points_ledger (user_id, season_id, mission, points, idempotency_key, event_key, rule_version, status, reason)
+    values (${userId}, ${season.id}, 'first_issued_invoice', ${decision.points.toString()}, ${decision.idempotencyKey}, ${eventKey}, ${RULE_VERSION}, 'credited', '')
+    on conflict (idempotency_key) do nothing
+  `;
+  return "award credited";
+}

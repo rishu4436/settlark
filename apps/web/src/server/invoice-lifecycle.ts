@@ -15,6 +15,7 @@ import { checkoutAbi, FINALITY_BLOCKS, publicClientFor } from "@settlark/chain";
 import { getDb, schema } from "@settlark/db";
 import { HttpError } from "./http";
 import { requireContract } from "./onchain";
+import { creditMission, GENESIS_SEASON } from "./rewards";
 
 export const OPEN_PAYER: Address = "0x0000000000000000000000000000000000000000";
 /** A submitted tx that the RPC still cannot find after this long is treated as dropped. */
@@ -91,6 +92,17 @@ async function setState(row: InvoiceRow, to: InvoiceState, patch: Partial<Invoic
   if (next) return next;
   const [fresh] = await db().select().from(schema.invoices).where(eq(schema.invoices.id, row.id)).limit(1);
   return fresh ?? row;
+}
+
+/** First invoice that really reached the chain earns "first_issued_invoice" for the workspace owner. Best effort and idempotent. */
+async function awardFirstIssued(row: InvoiceRow): Promise<void> {
+  try {
+    const [org] = await db().select({ ownerId: schema.organizations.ownerId }).from(schema.organizations).where(eq(schema.organizations.id, row.orgId)).limit(1);
+    if (!org) return;
+    await creditMission({ userId: org.ownerId, mission: "first_issued_invoice", eventKey: `invoice:${row.id}`, seasonId: GENESIS_SEASON });
+  } catch {
+    // A rewards failure must never block publishing an invoice.
+  }
 }
 
 type TxCheck = { from: Address; fn: "create" | "cancel" | "pay"; args: readonly unknown[] };
@@ -224,7 +236,9 @@ export async function syncInvoice(row: InvoiceRow, publishExpiry: string): Promi
       const [next] = await db().update(schema.invoices).set({ lastSyncError: note }).where(eq(schema.invoices.id, row.id)).returning();
       return { invoice: next ?? row, changed: false, note, onchain: latest };
     }
-    return { invoice: await setState(row, "issued", { issuedAt: new Date(), lastSyncError: null }), changed: true, onchain: latest };
+    const issued = await setState(row, "issued", { issuedAt: new Date(), lastSyncError: null });
+    if (issued.status === "issued") await awardFirstIssued(issued);
+    return { invoice: issued, changed: true, onchain: latest };
   }
 
   // 4. Stuck publication: reverted or dropped -> back to draft so the creator can try again.

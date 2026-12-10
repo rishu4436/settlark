@@ -2,6 +2,7 @@
  * Wallet-first identity and invoicing: usernames per wallet address, contacts, account defaults, and invoices that are
  * sent to an @username or 0x address and settled through the existing Checkout contract.
  */
+import { rewardForPayment } from "./rewards";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { erc20Abi, getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import {
@@ -643,7 +644,9 @@ export async function handleWallet(request: Request, path: string[], method: str
     const lines = await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, row.id));
     const [v] = await views([row]);
     const viewer = row.creatorAddress === me ? "merchant" : row.paidByAddress === me ? "payer" : "billed";
-    return json({ invoice: v, lines, me, viewer });
+    // Points the merchant earned from this exact payment, read from the ledger. Null until the worker has written a row.
+    const reward = viewer === "merchant" && row.status === "paid" && row.txHash ? await rewardForPayment(session.userId, row.txHash).catch(() => null) : null;
+    return json({ invoice: v, lines, me, viewer, reward });
   }
 
   if (method === "POST" && path[0] === "invoices" && path[1] === "void" && path[2]) {

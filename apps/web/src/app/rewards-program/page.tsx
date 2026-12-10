@@ -50,8 +50,8 @@ export default function RewardsProgramPage() {
           </tbody>
         </table>
         <p className="mt-6 max-w-2xl text-sm text-muted">Your ledger, level, and opt-in alias are loaded from the API after you sign in. This table is the rule schedule, not your balance.</p>
-        <Link href="/studio/rewards" className="btn btn-primary mt-6">
-          Open your ledger
+        <Link href="/app/rewards" className="btn btn-primary mt-6">
+          Open your rewards
         </Link>
       </article>
     </SiteFrame>
