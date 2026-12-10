@@ -199,7 +199,7 @@ export function InvoiceDetail({ id }: { id: string }) {
       <PageHead title={inv.number} sub={inv.to ? `To ${whoLabel(inv.to)}` : "Pay link · anyone can pay"} actions={<StatusChip status={inv.displayStatus} />} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <div className="grid gap-4">
-          {inv.displayStatus === "paid" ? <Receipt amountDisplay={inv.amountDisplay} txHash={inv.txHash} paymentId={inv.paymentId} number={inv.number} paidAt={inv.paidAt} from={inv.from} to={inv.to} /> : null}
+          {inv.displayStatus === "paid" ? <Receipt perspective="sender" amountDisplay={inv.amountDisplay} txHash={inv.txHash} paymentId={inv.paymentId} number={inv.number} paidAt={inv.paidAt} from={inv.from} to={inv.to} /> : null}
           <InvoiceSlip
             model={{
               number: inv.number,

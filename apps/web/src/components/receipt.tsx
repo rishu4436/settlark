@@ -1,4 +1,5 @@
 import { WhoTag } from "./identity";
+import { SettlarkMark } from "./settlark-mark";
 import type { Who } from "@/lib/wallet-api";
 
 const EXPLORER = "https://explorer-test.qday.info";
@@ -11,6 +12,7 @@ export function Receipt({
   paidAt,
   from,
   to,
+  perspective = "payer",
 }: {
   amountDisplay: string;
   txHash: string | null;
@@ -19,11 +21,16 @@ export function Receipt({
   paidAt: string | null;
   from: Who | null;
   to: Who | null;
+  /** payer: "Receipt". sender: "Payment received". */
+  perspective?: "payer" | "sender";
 }) {
   return (
     <section className="slip overflow-hidden" aria-labelledby="receipt-h" data-testid="receipt">
       <div className="flex items-center justify-between gap-3 bg-emerald px-5 py-3 text-on-emerald">
-        <h2 id="receipt-h" className="font-display text-xl">Receipt</h2>
+        <h2 id="receipt-h" className="flex items-center gap-2.5 font-display text-xl">
+          <SettlarkMark size={30} state={perspective === "sender" ? "receiving" : "success"} iterations={2} />
+          {perspective === "sender" ? "Payment received" : "Receipt"}
+        </h2>
         <span className="text-sm">Paid {paidAt ? new Date(paidAt).toLocaleString() : ""}</span>
       </div>
       <dl className="grid gap-2 px-5 py-4 text-sm">

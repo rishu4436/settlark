@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { errorText } from "@/lib/http";
 import { formatTokenAmount } from "@/lib/money";
+import { SettlarkMark, type MarkState } from "./settlark-mark";
 
 export function Button({
   variant = "primary",
@@ -110,9 +111,17 @@ const PHASES = [
 
 export type WalletPhase = (typeof PHASES)[number][0] | "idle";
 
+function phaseMark(phase: WalletPhase): MarkState {
+  if (phase === "confirmed") return "success";
+  if (phase === "awaiting_signature" || phase === "submitted" || phase === "confirming") return "sending";
+  return "idle";
+}
+
 export function PhaseRail({ phase, detail }: { phase: WalletPhase; detail?: string }) {
   return (
-    <div aria-live="polite">
+    <div aria-live="polite" className="flex items-start gap-3" data-testid="phase-rail">
+      <SettlarkMark size={36} state={phaseMark(phase)} className="mt-0.5" />
+      <div className="min-w-0 flex-1">
       <ol className="flex flex-wrap gap-2">
         {PHASES.map(([id, label]) => {
           const active = phase === id;
@@ -136,6 +145,7 @@ export function PhaseRail({ phase, detail }: { phase: WalletPhase; detail?: stri
         })}
       </ol>
       {detail ? <p className="mt-3 text-sm text-muted">{detail}</p> : null}
+      </div>
     </div>
   );
 }

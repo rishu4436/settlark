@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ReferralCapture } from "@/components/referral-capture";
 import { SiteFrame } from "@/components/site-frame";
 import { Identicon } from "@/components/identity";
+import { MarkLoop } from "@/components/mark-loop";
 
 export const metadata: Metadata = { title: "Bill anyone by @name. Get paid to your wallet." };
 
@@ -29,6 +30,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       {ref ? <ReferralCapture code={ref} /> : null}
       <section className="mx-auto grid max-w-page items-center gap-12 px-4 py-14 lg:grid-cols-[1.15fr_0.85fr] lg:py-20">
         <div>
+          <div className="mb-5"><MarkLoop /></div>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-emerald">Wallet-first invoicing · Aevum testnet</p>
           <h1 className="mt-4 font-display text-5xl leading-[1.02] sm:text-7xl">
             Bill anyone by <span className="italic text-emerald">@name</span>.

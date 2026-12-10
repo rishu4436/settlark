@@ -7,6 +7,7 @@ import { useAccount, useChainId, useSignMessage } from "wagmi";
 import { ChainPanel } from "@/components/chain-panel";
 import { Identicon } from "@/components/identity";
 import { Wordmark } from "@/components/logo";
+import { SettlarkMark } from "@/components/settlark-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WalletPicker } from "@/components/wallet-picker";
 import { Alert, Button } from "@/components/ui";
@@ -82,7 +83,10 @@ export default function SignInPage() {
           </ol>
         </section>
         <section className="slip grid gap-4 p-6" aria-labelledby="signin-h">
-          <h2 id="signin-h" className="font-display text-3xl">Sign in</h2>
+          <div className="flex items-center gap-3">
+            <SettlarkMark size={44} state={busy ? "sending" : isConnected ? "receiving" : "idle"} iterations={isConnected && !busy ? 2 : undefined} />
+            <h2 id="signin-h" className="font-display text-3xl">Sign in</h2>
+          </div>
           {isConnected && address ? (
             <div className="flex items-center gap-3 rounded-xl bg-raised p-3">
               <Identicon address={address} size={36} />

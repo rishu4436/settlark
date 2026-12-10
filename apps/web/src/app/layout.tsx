@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Figtree, Fraunces } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Figtree, Fraunces, Sora } from "next/font/google";
 import { headers } from "next/headers";
 import { cookieToInitialState } from "wagmi";
 import { TestnetBanner } from "@/components/banner";
@@ -21,10 +21,28 @@ const sans = Figtree({
   weight: ["400", "500", "600", "700"],
 });
 
+const brand = Sora({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-brand",
+  weight: ["700"],
+});
+
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_ORIGIN ?? "https://settlark.vercel.app"),
   title: { default: "SETTLARK", template: "%s · SETTLARK" },
   description: "Money without boundaries. Settlement for invoices, checkouts, and capped workflows on Aevum testnet.",
+  applicationName: "SETTLARK",
+  openGraph: {
+    type: "website",
+    siteName: "SETTLARK",
+    title: "SETTLARK · Money without boundaries.",
+    description: "Bill anyone by @name. Get paid to your wallet. Aevum testnet.",
+  },
+  twitter: { card: "summary_large_image", title: "SETTLARK · Money without boundaries." },
 };
+
+export const viewport: Viewport = { themeColor: "#091712" };
 
 const themeBoot = `try{var s=localStorage.getItem("sl-theme");var dark=s?s==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(dark)document.documentElement.dataset.theme="dark";}catch(e){}`;
 
@@ -32,7 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const headerList = await headers();
   const initialState = cookieToInitialState(wagmiConfig, headerList.get("cookie"));
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${display.variable} ${sans.variable} ${brand.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
       </head>

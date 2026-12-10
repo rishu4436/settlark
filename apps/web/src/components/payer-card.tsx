@@ -8,6 +8,7 @@ import type { Hex } from "viem";
 import { useAccount, useChainId, useReadContract, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { Wordmark } from "./logo";
+import { SettlarkMark } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
 import { Identicon, StatusChip, WhoTag } from "./identity";
 import { InvoiceSlip } from "./invoice-slip";
@@ -148,7 +149,10 @@ function PayerBody({ data, refresh }: { data: PublicInvoice; refresh: () => void
         </div>
         <div className="border-t border-dashed border-line px-6 py-5">
           {display === "paid" ? (
-            <p className="text-center text-sm text-muted">This invoice is settled. The receipt is below.</p>
+            <div className="grid justify-items-center gap-2">
+              <SettlarkMark size={52} state="success" label="Payment complete" />
+              <p className="text-center text-sm text-muted">This invoice is settled. The receipt is below.</p>
+            </div>
           ) : display === "cancelled" ? (
             <p className="text-center text-sm text-muted">The sender cancelled this invoice. Nothing to pay.</p>
           ) : (
@@ -290,7 +294,10 @@ function PayPanel({ data, onPaid }: { data: PublicInvoice; onPaid: () => void })
       </dl>
       {blocked ? <Alert>{blocked}</Alert> : null}
       {step !== "idle" && step !== "failed" ? (
-        <p role="status" aria-live="polite" className="text-center text-sm">{STEP_TEXT[step]}</p>
+        <div className="grid justify-items-center gap-2" data-testid="pay-progress">
+          <SettlarkMark size={52} state={step === "done" ? "success" : "sending"} label={step === "done" ? "Payment complete" : "Payment in progress"} />
+          <p role="status" aria-live="polite" className="text-center text-sm">{STEP_TEXT[step]}</p>
+        </div>
       ) : null}
       {txHash ? (
         <a className="break-all text-center font-mono text-xs text-teal underline" href={`https://explorer-test.qday.info/tx/${txHash}`} target="_blank" rel="noreferrer">{txHash}</a>
