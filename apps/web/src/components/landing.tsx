@@ -14,6 +14,7 @@ import { Identicon } from "./identity";
 import { Wordmark } from "./logo";
 import { PaymentStory } from "./payment-story";
 import { ComingSoonBadge } from "./pay-later";
+import { CryptoCardTeaser } from "./crypto-card";
 import { SettlarkMark } from "./settlark-mark";
 
 const NAV = [
@@ -253,6 +254,7 @@ export function Landing() {
           </span>
           <span className="pl-teaser-cta">Learn more →</span>
         </Link>
+        <CryptoCardTeaser />
       </section>
 
       <footer className="land-footer">
@@ -265,6 +267,8 @@ export function Landing() {
             <p>Product</p>
             <Link href="/app">SETTLARK Pay</Link>
             <Link href="/developers">SETTLARK Studio</Link>
+            <Link href="/pay-later">Pay later</Link>
+            <Link href="/crypto-card">Crypto card</Link>
           </div>
           <div>
             <p>Resources</p>
