@@ -162,6 +162,15 @@ export const invoices = pgTable("invoices", {
   createdAt: ts("created_at").notNull().defaultNow(),
   issuedAt: ts("issued_at"),
   paidAt: ts("paid_at"),
+  // Wallet-first invoices: who it is billed to (payer wallet, optional for open pay links) and who created it.
+  payerAddress: text("payer_address"),
+  creatorAddress: text("creator_address"),
+  subtotal: money("subtotal"),
+  discount: money("discount").notNull().default("0"),
+  taxBps: integer("tax_bps").notNull().default(0),
+  acceptedTokens: jsonb("accepted_tokens").$type<string[]>(),
+  senderName: text("sender_name"),
+  senderDetails: text("sender_details"),
 });
 
 export const invoiceLines = pgTable("invoice_lines", {
@@ -642,3 +651,46 @@ export const rateLimits = pgTable(
   },
   (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
 );
+
+/** One handle per wallet address (checksummed). Handles are lowercase and globally unique. */
+export const usernames = pgTable(
+  "usernames",
+  {
+    address: text("address").primaryKey(),
+    handle: text("handle").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    claimedAt: ts("claimed_at").notNull().defaultNow(),
+    changedAt: ts("changed_at"),
+  },
+  (t) => [uniqueIndex("usernames_handle_unique").on(t.handle)],
+);
+
+/** A handle given up by a wallet stays reserved for that wallet until hold_until. */
+export const usernameReleases = pgTable("username_releases", {
+  handle: text("handle").primaryKey(),
+  previousAddress: text("previous_address").notNull(),
+  holdUntil: ts("hold_until").notNull(),
+});
+
+/** Saved contacts per wallet (owner). */
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerAddress: text("owner_address").notNull(),
+    address: text("address").notNull(),
+    label: text("label").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contacts_owner_address_unique").on(t.ownerAddress, t.address)],
+);
+
+/** Per-wallet defaults used when creating invoices. */
+export const accountPrefs = pgTable("account_prefs", {
+  address: text("address").primaryKey(),
+  acceptedTokens: jsonb("accepted_tokens").$type<string[]>().notNull().default(["tUSD8"]),
+  defaultNote: text("default_note"),
+  senderName: text("sender_name"),
+  senderDetails: text("sender_details"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

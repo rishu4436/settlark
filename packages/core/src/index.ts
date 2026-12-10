@@ -15,3 +15,5 @@ export * from "./outputSchemas";
 export * from "./settlement";
 export * from "./reconcile";
 export * from "./versioning";
+export * from "./usernames";
+export * from "./invoiceTotals";

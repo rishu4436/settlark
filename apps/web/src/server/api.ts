@@ -36,6 +36,7 @@ import { getDb, schema } from "@settlark/db";
 import { randomToken, sha256, signValue, safeEqual } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { handleRest } from "./rest";
+import { handlesFor, handleWallet } from "./wallet";
 import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
 import { orgFor } from "./authz";
@@ -429,7 +430,18 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
         termsHash: invoice.termsHash,
         dueAt: invoice.dueAt,
         txHash: invoice.txHash,
+        paidAt: invoice.paidAt,
+        createdAt: invoice.createdAt,
+        payerAddress: invoice.payerAddress,
+        subtotal: invoice.subtotal ?? invoice.amount,
+        discount: invoice.discount,
+        taxBps: invoice.taxBps,
+        senderName: invoice.senderName,
+        senderDetails: invoice.senderDetails,
+        acceptedTokens: invoice.acceptedTokens ?? ["tUSD8"],
+        explorer: invoice.txHash ? explorerTx(invoice.chainId, invoice.txHash as Hex) : null,
       },
+      handles: await handlesFor([invoice.recipient, invoice.payerAddress]),
       lines,
       checkout: process.env.NEXT_PUBLIC_CHECKOUT_ADDRESS || null,
       token: process.env.NEXT_PUBLIC_TUSD8_ADDRESS || TUSD8_ADDRESS,
@@ -770,6 +782,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     return json({ messages: rows, label: "Local dev mail catcher. These messages were not delivered." });
   }
 
+  const wallet = await handleWallet(request, path, method, route);
+  if (wallet) return wallet;
   return handleRest(request, path, method, route);
 }
 
