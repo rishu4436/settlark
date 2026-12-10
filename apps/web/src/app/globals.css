@@ -511,6 +511,7 @@ body {
 }
 .rw-chip:hover {
   border-color: var(--emerald);
+}
 
 .land-banner {
   display: flex;
