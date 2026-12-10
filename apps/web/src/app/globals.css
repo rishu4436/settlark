@@ -13,6 +13,8 @@
   --on-emerald: #f4fbf7;
   --teal: #1a5f68;
   --danger: #8d2f2f;
+  --amber: #8a5a00;
+  --stamp: #0c6e52;
   --shadow: 0 24px 60px rgba(22, 20, 15, 0.06);
   color-scheme: light;
 }
@@ -28,6 +30,8 @@
   --on-emerald: #06281c;
   --teal: #9ed4db;
   --danger: #f0b4b0;
+  --amber: #f2c46b;
+  --stamp: #3dbe8b;
   --shadow: none;
   color-scheme: dark;
 }
@@ -176,4 +180,85 @@ body {
   50% {
     opacity: 0.55;
   }
+}
+
+/* ---- Wallet-first app: "ledger" identity -------------------------------------------------------------------- */
+
+.ledger {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 2.15rem,
+    color-mix(in srgb, var(--line) 55%, transparent) 2.15rem,
+    color-mix(in srgb, var(--line) 55%, transparent) calc(2.15rem + 1px)
+  );
+}
+
+.slip {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1.1rem;
+  box-shadow: var(--shadow);
+}
+
+.slip-tear {
+  height: 14px;
+  background: radial-gradient(circle at 7px -2px, var(--bg) 6px, transparent 6.5px) repeat-x;
+  background-size: 14px 14px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.6rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 0.45rem;
+  border: 1.5px solid currentColor;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.chip-sent { color: var(--teal); }
+.chip-paid { color: var(--stamp); transform: rotate(-2deg); }
+.chip-overdue { color: var(--amber); }
+.chip-cancelled, .chip-draft { color: var(--muted); }
+
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 2.6rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.8rem;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.nav-link:hover { color: var(--ink); background: color-mix(in srgb, var(--line) 45%, transparent); }
+.nav-link[aria-current="page"] { color: var(--ink); background: var(--card); box-shadow: inset 3px 0 0 var(--emerald); }
+
+.drawer-backdrop { background: color-mix(in srgb, var(--ink) 35%, transparent); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media print {
+  .no-print, .skip-link, header, nav, aside, footer { display: none !important; }
+  body { background: #fff; }
+  .slip { box-shadow: none; border-color: #ccc; }
+  .print-only { display: block !important; }
 }
