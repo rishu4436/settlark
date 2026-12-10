@@ -3,11 +3,12 @@ import { and, eq, gt } from "drizzle-orm";
 import { getDb, schema } from "@settlark/db";
 import { HttpError } from "./http";
 import { randomToken, sha256 } from "./crypto";
+import { originAllowed, publicOrigin } from "./origin";
 
 const WEEK = 60 * 60 * 24 * 7;
 
 function origin() {
-  return process.env.APP_ORIGIN ?? "http://localhost:3000";
+  return publicOrigin();
 }
 
 function secureCookie() {
@@ -64,8 +65,7 @@ export async function requireCsrf(request: Request) {
 }
 
 export function assertOrigin(request: Request) {
-  const requestOrigin = request.headers.get("origin");
-  if (requestOrigin && requestOrigin !== origin()) throw new HttpError("Origin rejected", 403, "origin");
+  if (!originAllowed(request)) throw new HttpError("Origin rejected", 403, "origin");
 }
 
 export async function writeSession(userId: string) {

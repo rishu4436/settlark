@@ -36,7 +36,7 @@ import { getDb, schema } from "@settlark/db";
 import { randomToken, sha256, signValue, safeEqual } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { handleRest } from "./rest";
-import { handlesFor, handleWallet, identitiesFor, onchainView, publishExpiryOf, sessionWallet } from "./wallet";
+import { appOrigin, handlesFor, handleWallet, identitiesFor, onchainView, publishExpiryOf, sessionWallet } from "./wallet";
 import { cancelDraft, checkoutClient, markPaymentSubmitted, syncInvoice } from "./invoice-lifecycle";
 import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
@@ -71,13 +71,13 @@ async function notify(userId: string, kind: string, title: string, body: string)
   await db().insert(schema.notifications).values({ userId, kind, title, body });
 }
 
-function siwe(input: { domain: string; address: string; nonce: string; chainId: number; issuedAt: string; expiration: string }) {
+function siwe(input: { domain: string; uri: string; address: string; nonce: string; chainId: number; issuedAt: string; expiration: string }) {
   return `${input.domain} wants you to sign in with your Ethereum account:
 ${input.address}
 
 Sign in to SETTLARK. This request does not move tokens.
 
-URI: ${process.env.APP_ORIGIN ?? "http://localhost:3000"}
+URI: ${input.uri}
 Version: 1
 Chain ID: ${input.chainId}
 Nonce: ${input.nonce}
@@ -197,9 +197,10 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     const nonce = randomBytes(16).toString("hex");
     const issued = new Date();
     const expires = new Date(Date.now() + 10 * 60 * 1000);
-    const domain = new URL(process.env.APP_ORIGIN ?? "http://localhost:3000").host;
+    const origin = appOrigin(request);
     const message = siwe({
-      domain,
+      domain: origin.domain,
+      uri: origin.uri,
       address,
       nonce,
       chainId: requested,
@@ -209,7 +210,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     await db().insert(schema.authChallenges).values({
       address,
       nonce,
-      domain,
+      domain: origin.domain,
       chainId: requested,
       message,
       expiresAt: expires,
