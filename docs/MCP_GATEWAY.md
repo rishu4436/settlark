@@ -28,6 +28,10 @@ Payments use `vault.pay()` on Aevum (`44005`) with official tUSD8. The agent wal
 
 See [developers/mcp](https://settlark.vercel.app/developers/mcp) and `docs/integrations/`.
 
+## Local signer
+
+`examples/agent-pay-sign.mjs` validates prepared `vault.pay()` bytes, simulates, then broadcasts from a disposable agent key. Aevum requires `AGENT_PAY_ALLOW_AEVUM=true`. Anvil keys are refused on chain 44005. The hosted MCP process never imports this script.
+
 ## Limits
 
 - Private bearer preview, not OAuth, not a public plugin.

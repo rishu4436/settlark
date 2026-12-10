@@ -1,0 +1,38 @@
+{
+  "retrievedAt": "2026-12-10T12:50:00Z",
+  "network": {
+    "chainId": 44005,
+    "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+    "vault": "0x60F7B843FB057CdE502D334727679A2503a1566F"
+  },
+  "transactions": {
+    "deposit": "0x258e7cc7634a8d2c602915ee414012e247b57e411158f7c97f8ba68e5cb7160a",
+    "agentPayDocument": "0x68994f71e8abe37795394c7a0414b01c9f383cce7ac7d6911543bb1d689d4292",
+    "agentPayBitcoinMarket": "0x06787c9dd56f73519ebc8e9ca00a290f4a3e0ad2ad3f71efd6afcc7423f2a76b"
+  },
+  "bitcoinMarket": {
+    "quoteId": "e6813239-6090-42e8-8ea7-504a9dad8f29",
+    "amount": "10000",
+    "protocol": "vault_direct",
+    "provider": "CoinGecko",
+    "usd": 48253,
+    "initiatedBy": "local-script-using-hosted-MCP-tools-not-an-external-LLM-runtime"
+  },
+  "gates": {
+    "hosted_mcp_unauthenticated": "HOSTED_VERIFIED",
+    "vault_direct_aevum": "AEVUM_VERIFIED",
+    "hosted_signing": "BLOCKED",
+    "oauth": "BLOCKED",
+    "native_x402_purchase": "BLOCKED",
+    "codex_cli_independent_purchase": "BLOCKED",
+    "claude_code_independent_purchase": "BLOCKED",
+    "grok_api_independent_purchase": "BLOCKED",
+    "llm_driven_purchase": "BLOCKED"
+  },
+  "notes": [
+    "Hosted /api/mcp initialize without bearer returned 401 on production.",
+    "bitcoin-market was purchased via hosted MCP quote/prepare plus local agent wallet signature. That is not an independent Codex/Claude/Grok initiation.",
+    "x402 exact on Signet cannot spend vault tUSD8. OAuth is not implemented. Private bearer remains the hosted auth.",
+    "No credentials or private keys are stored in this file."
+  ]
+}

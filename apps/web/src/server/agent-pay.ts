@@ -132,9 +132,31 @@ function receipt(row: Quote, result?: unknown) {
       explorer: explorerTx(row.chainId, row.txHash as Hex),
     },
     result: result ?? { algorithm: "SHA-256", digest: row.inputHash },
+    resultHash: row.resultHash ?? null,
+    deliveredAt: row.deliveredAt ? row.deliveredAt.toISOString() : null,
     rail: "vault_direct",
     protocol: "SETTLARK Agent Vault pay()",
   };
+}
+
+async function persistDelivery(row: Quote): Promise<unknown> {
+  if (row.resultJson) return row.resultJson;
+  if (!row.verifiedAt) return undefined;
+  try {
+    const result = await deliver(row);
+    const resultHash = sha256(JSON.stringify(result));
+    await db().update(schema.agentPayQuotes).set({
+      resultJson: result,
+      resultHash,
+      deliveredAt: new Date(),
+      deliveryError: null,
+    }).where(eq(schema.agentPayQuotes.id, row.id));
+    return result;
+  } catch (error) {
+    const message = error instanceof HttpError ? error.message : "delivery_failed";
+    await db().update(schema.agentPayQuotes).set({ deliveryError: message }).where(eq(schema.agentPayQuotes.id, row.id));
+    throw error instanceof HttpError ? error : new HttpError(message, 502, "delivery_failed");
+  }
 }
 
 async function deliver(row: Quote): Promise<unknown> {
@@ -235,7 +257,7 @@ async function prepare(row: Quote, config: ReturnType<typeof activeConfig>) {
 async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeConfig>) {
   if (row.verifiedAt) {
     if (row.txHash !== hash) throw new HttpError("This quote is already settled", 409, "state");
-    return respond(receipt(row, await deliver(row)));
+    return respond(receipt(row, await persistDelivery(row)));
   }
   const expected = txFor(row);
   const { client, block } = await chainClient(config);
@@ -267,7 +289,7 @@ async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeCo
   }).where(and(eq(schema.agentPayQuotes.id, row.id), isNull(schema.agentPayQuotes.verifiedAt))).returning();
   const confirmed = settled ?? await lookup(row.id, row.credentialId);
   if (confirmed.txHash !== hash || !confirmed.verifiedAt) throw new HttpError("This quote is already settled", 409, "state");
-  return respond(receipt(confirmed, await deliver(confirmed)));
+  return respond(receipt(confirmed, await persistDelivery(confirmed)));
 }
 
 export async function handleAgentPay(request: Request, path: string[]): Promise<Response> {
@@ -388,7 +410,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
     const config = publicConfig();
     if (request.headers.has("authorization")) {
       const row = await lookup(id, (await bearer(request, config.chainId)).id);
-      return respond(receipt(row, row.verifiedAt ? await deliver(row) : undefined));
+      return respond(receipt(row, row.verifiedAt ? await persistDelivery(row) : undefined));
     }
     const session = await requireUser(request);
     const owner = await sessionWallet(session.userId);
@@ -397,7 +419,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
       .where(and(eq(schema.agentPayQuotes.id, id), eq(schema.agentPayQuotes.owner, owner), eq(schema.agentPayQuotes.chainId, config.chainId),
         eq(schema.agentPayCredentials.userId, session.userId))).limit(1);
     if (!row) throw new HttpError("Unknown quote", 404, "quote");
-    return respond(receipt(row.quote, row.quote.verifiedAt ? await deliver(row.quote) : undefined));
+    return respond(receipt(row.quote, row.quote.verifiedAt ? await persistDelivery(row.quote) : undefined));
   }
 
   if (request.method !== "POST" || id || !["quote", "prepare", "verify"].includes(route ?? "")) throw new HttpError("Unknown Agent Pay route", 404, "not_found");

@@ -143,6 +143,29 @@ export function assertAgentPayPrepared(
   return p;
 }
 
+const ANVIL = new Set([
+  "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+  "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+  "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+]);
+
+/** Local-only gate before a signer may broadcast. Does not take a private key. */
+export function assertSafeAgentPayBroadcast(
+  prepared: AgentPayPrepared,
+  pinned: { chainId: number; token: EvmAddress; vault: EvmAddress; agent: EvmAddress },
+  signerAddress: string,
+  allowAevum = false,
+  nowMs = Date.now(),
+): AgentPayPrepared {
+  const ready = assertAgentPayPrepared(prepared, prepared, pinned, nowMs);
+  if (ready.chainId === 44005 && !allowAevum) throw new Error("Set AGENT_PAY_ALLOW_AEVUM=true to broadcast on Aevum");
+  if (ready.chainId === 44005 && ANVIL.has(signerAddress.toLowerCase())) throw new Error("Anvil keys cannot sign on Aevum");
+  if (!same(signerAddress, pinned.agent)) throw new Error("Signer is not the granted agent");
+  if (!same(ready.transaction.data.slice(0, 10), PAY_SELECTOR)) throw new Error("Calldata is not vault.pay()");
+  if (ready.transaction.value !== "0") throw new Error("Native value must be zero");
+  return ready;
+}
+
 export class SettlarkAgentPayClient {
   private readonly origin: URL;
   private readonly fetchImpl: typeof fetch;

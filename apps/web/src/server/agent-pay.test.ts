@@ -48,7 +48,12 @@ describe("Agent Pay route contracts", () => {
   it("binds service discovery to the configured recipient and fixed base-unit price", async () => {
     enable();
     const r = await handleAgentPay(new Request(`${url}/services`), ["services"]);
-    expect(await r.json()).toMatchObject({ services: [{ id: "document-hash", recipient: SELLER, amount: "10000" }] });
+    const body = await r.json() as { services: { id: string; recipient: string; amount: string }[] };
+    expect(body.services).toHaveLength(2);
+    expect(body.services).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "document-hash", recipient: SELLER, amount: "10000" }),
+      expect.objectContaining({ id: "bitcoin-market", recipient: SELLER, amount: "10000" }),
+    ]));
   });
 
   it("returns one credential value once and only persists its hash", async () => {

@@ -763,6 +763,10 @@ export const agentPayQuotes = pgTable("agent_pay_quotes", {
   blockHash: text("block_hash"),
   verifiedAt: ts("verified_at"),
   expiresAt: ts("expires_at").notNull(),
+  resultJson: jsonb("result_json"),
+  resultHash: text("result_hash"),
+  deliveredAt: ts("delivered_at"),
+  deliveryError: text("delivery_error"),
 }, (t) => [
   uniqueIndex("agent_pay_quotes_idempotency").on(t.credentialId, t.idempotencyKey),
   uniqueIndex("agent_pay_quotes_payment_ref").on(t.chainId, t.vault, t.paymentRef),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { assertAgentPayPrepared, SettlarkAgentPayClient, type AgentPayPrepared } from "../src/agent-pay.js";
+import { assertAgentPayPrepared, assertSafeAgentPayBroadcast, SettlarkAgentPayClient, type AgentPayPrepared } from "../src/agent-pay.js";
 
 const addr = (chr: string): `0x${string}` => `0x${chr.repeat(40)}`;
 const hash = `0x${"b".repeat(64)}`;
@@ -77,5 +77,12 @@ describe("Agent Pay buyer SDK", () => {
       expect(() => assertAgentPayPrepared(terms, bad, pin, now)).toThrow();
     }
     expect(() => assertAgentPayPrepared(terms, prepared, pin, Date.parse(terms.expiresAt))).toThrow(/expired/);
+  });
+
+  it("refuses Anvil keys and unsigned Aevum broadcasts", () => {
+    expect(() => assertSafeAgentPayBroadcast(prepared, pin, terms.agent, false, now)).toThrow(/AGENT_PAY_ALLOW_AEVUM/);
+    expect(() => assertSafeAgentPayBroadcast(prepared, pin, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", true, now)).toThrow(/Anvil/);
+    expect(() => assertSafeAgentPayBroadcast(prepared, pin, addr("9"), true, now)).toThrow(/granted agent/);
+    expect(assertSafeAgentPayBroadcast(prepared, pin, terms.agent, true, now).transaction.to).toBe(terms.vault);
   });
 });
