@@ -1,6 +1,6 @@
 # SETTLARK
 
-Money without boundaries. A stablecoin settlement platform for the QDay Aevum testnet (chain 44005, tUSD8).
+Bill anyone by @name. Get paid to your wallet. A stablecoin settlement platform for the QDay Aevum testnet (chain 44005, tUSD8).
 
 The flagship flow is programmable commerce: a merchant publishes an immutable workflow (market data -> statistics ->
 report), SETTLARK collects **signed provider quotes**, plans the cheapest in-budget route with a pre-authorized
@@ -8,7 +8,7 @@ fallback, the customer funds an on-chain escrow with exact terms and per-recipie
 verifies signed receipts and output schemas, and settles providers, the platform fee and the merchant net in one
 atomic transaction — or the customer is refunded. Points and referrals are application records, not a token.
 
-## Status (9 December 2026)
+## Status (10 December 2026)
 
 - **Local / fork verified.** See `docs/EVIDENCE.md`, `docs/BUILD_STATUS.md`, `docs/REMEDIATION.md`.
 - **Live (testnet): https://settlark.vercel.app** — web app on Vercel, Postgres on Neon, worker + three demo providers on
@@ -16,6 +16,26 @@ atomic transaction — or the customer is refunded. Points and referrals are app
 - **Contracts deployed on Aevum testnet** (block 5297671). Two real 0.2 tUSD8 journeys settled: one scripted locally and
   one through the hosted stack (hosted app -> hosted providers -> hosted worker); tx links in `docs/EVIDENCE.md`.
 - Not claimed: ERC-4337, paymasters, x402, ERC-8004, independent providers, production compliance, quantum resistance.
+
+## Wallet-first app (10 December 2026)
+
+The wallet is the account: sign in with one signature (SIWE), with no email and no password. Each wallet can claim a
+unique `@username`, and invoices go to an `@username` or a `0x` address.
+
+| Claim | Label |
+|---|---|
+| Usernames: 3–20 chars `[a-z0-9_]`, unique, reserved words blocked. Claim by EIP-191 signature or session. One free change right after claiming, then once per 7 days; a released name is held 30 days. Resolver `@name ↔ 0x` | Built, Tested, Verified (live) |
+| Desk `/app`: Home, Invoices (Sent/Received + chips), Activity (drawer), Pay links, People, Settings, plus quick actions | Built, Verified (live smoke) |
+| Create on one screen with a live slip preview. Only recipient, items and due date are required; notes, discount/tax and sender details are optional. Tokens come from defaults, with a per-invoice toggle | Built, Verified (live) |
+| Send = the creator's wallet publishes the terms to the Checkout contract (`create`) | Built, Verified (testnet tx) |
+| Payer card shows the full cost upfront (amount + SETTLARK fee 0 + network fee estimate). One Pay button, no network picker, no email code. Receipt links to explorer-test.qday.info | Built, Verified (testnet tx) |
+| Paid status via `/payments/confirm` (5 blocks); the worker indexer also marks paid from `Paid` logs | Verified (confirm path), Built (indexer, unchanged) |
+| Real browser extension (MetaMask etc.) signing | Pending (journey used an injected test wallet bridged to Node) |
+| Other tokens or chains | Not offered (Checkout settles tUSD8 on Aevum only) |
+
+Routes: `/`, `/sign-in`, `/app`, `/app/invoices`, `/app/invoices/new` (`?mode=link` for pay links), `/app/invoices/[id]`,
+`/app/activity`, `/app/links`, `/app/people`, `/app/settings`, `/invoice/[token]` (payer card + receipt), and the
+legacy tools at `/studio/*`. The evidence and tx hashes are in `docs/EVIDENCE.md`.
 
 ## Quick start (local)
 

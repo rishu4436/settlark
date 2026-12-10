@@ -172,9 +172,54 @@ or "Application error" screen. Against https://settlark.vercel.app after redeplo
 (`docs/screenshots/live-home-after-fix.png`, `docs/screenshots/live-sign-in-after-fix.png`). The same smoke run against
 the pre-fix build fails on `/sign-in`.
 
+## Wallet-first redesign (10 December 2026): @usernames and invoices to @names, TESTNET_VERIFIED
+
+Branch `ux/wallet-first-redesign`, PR #2. Production https://settlark.vercel.app (Vercel deploy `dpl_EGgT5FH8MKza23HXHztvYcM395Xs` of `6770c03`;
+the paid journey below ran on `477b6bf`, which has the same API and contract path; later commits are layout only). Migration `0004_wallet_identity` was
+applied to Neon with `migrate.mjs`.
+
+**Tested (local, real Postgres):** `packages/core/test/wallet-first.test.ts` (21 tests: handle rules, reserved words,
+EIP-191 claim message round-trip with a fresh random key, tamper/stale/wrong-chain rejection, change cooldown, totals,
+payer fee quote, due/status). `apps/web/test/wallet.integration.test.ts` (8 tests on the real handler: claim by
+session, uniqueness (409), claim by signature, forged and stale signatures (401), cooldown (429) and hold on the
+released name, resolve both ways plus unknown/invalid, send to `@name` and list Sent/Received, public invoice with
+totals, contacts). `apps/web/test/totals.test.ts` checks that the browser totals match core.
+
+**Verified on testnet through the real UI:** run with `apps/web/e2e/live-journey.mjs`. Chrome loads the deployed app.
+The injected EIP-1193 wallet forwards `eth_sendTransaction` to Node, where the key is used. The page never sees a key.
+Before broadcasting, the script checks that the RPC reports chain 44005. The clicks are the same as a person's: create
+form, then Send invoice, then Pay. Full log: `docs/evidence/wallet-first-journey-2026-12-10.json`.
+
+| Step | Result |
+|---|---|
+| Usernames | deployer `0xB55C…f110` claimed `@lark_merchant` by EIP-191 signature; payer `0x73C7…Aa6c` claimed `@lark_payer` by session; `/usernames/resolve?q=@lark_payer` returns the payer address |
+| Merchant sends SL-261210-ATSK (0.02 tUSD8) to `@lark_payer`; wallet publishes terms (`Checkout.create`) | [`0x67d30164…c9c9`](https://explorer-test.qday.info/tx/0x67d301645a1473b2568a3145536809c26994364276567b84f87cbb49f0bcc9c9), block 5328976, gas 120,568 |
+| Payer card shows the cost upfront | "0.02 tUSD8 + 0.00018 tQDAY (est., at most)", SETTLARK fee 0, 1 wallet confirmation (the allowance already existed) |
+| Payer clicks Pay (`Checkout.pay`) | [`0x1164eeec…d0aa`](https://explorer-test.qday.info/tx/0x1164eeecab1acc2005918a0026b06f7bc1a5efd12d9f369a261dff50149dd0aa), block 5329003, gas 94,967 |
+| `/payments/confirm` (5 confirmations) | invoice `paid` at 07:33:56 IST, with the tx hash recorded and the receipt rendered |
+| Balances (tUSD8) | payer 1.600000 → 1.580000; merchant 0.246000 → 0.266000 |
+
+An earlier attempt is part of the record and is not hidden. Invoice SL-261210-7DKT was created before the publish
+step existed. The payer's exact approve [`0x963e01ce…8488`](https://explorer-test.qday.info/tx/0x963e01cee06d447fc9dc562d12e45f58fbe3c0022a590a755f0764172d118488)
+(gas 55,568) succeeded, but `pay` would revert with `UnknownPayment` because the terms were never published. That
+invoice was cancelled. The finding became the fix: sending now publishes the terms, and the payer card keeps Pay
+disabled until they exist. The 20,000 allowance from that approve was consumed by the paid invoice.
+
+The network fee estimate is an upper bound. It uses `eth_gasPrice` (1 gwei on this RPC) × (60k approve + 150k pay) ×
+1.2. The real pay used 94,967 gas at about 20,001 wei, so the actual fee was far below the estimate.
+
+Screenshots: `docs/screenshots/ux-home.png`, `ux-create-with-preview.png`, `ux-success.png`, `ux-payer-card.png`,
+`ux-receipt.png`, `ux-invoice-list.png`, `ux-invoice-list-paid.png`, `ux-received-list.png`, `ux-activity-drawer.png`,
+`ux-username-claim.png`, `ux-username-and-resolver.png`, `ux-mobile-create.png`.
+
+Browser smoke against production: 27 public routes plus 9 `/app/*` routes signed in with a throwaway wallet
+(`SMOKE_SIGNIN=1`). All 36 are ok with zero console errors on `6770c03`. `apps/web/e2e/mobile-overflow.mjs` loads 12 routes at
+375px, including the paid invoice, and finds no horizontal scroll on any of them. The worker `/health` reports `ok:true`,
+chain 44005, at 07:40 IST. Render was not redeployed because the worker code is unchanged.
+
 ## Not evidenced
 
 - No explorer source verification of the contracts.
 - Hosted services run on free tiers (Render sleeps when idle); no uptime guarantee.
-- Browser wallet signing (approve/fund/pay) was not automated; it is typechecked and built only.
+- Invoice create and pay were driven through the real UI with an injected wallet whose signing runs in Node, not with a real browser extension such as MetaMask. Escrow fund/settle signing in the browser is still not automated.
 - GitHub Actions results for this branch: see the PR checks.
