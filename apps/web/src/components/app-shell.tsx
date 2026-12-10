@@ -7,6 +7,7 @@ import { Activity, Clock, CreditCard, FileText, House, Link2, LogOut, Plus, Sett
 import type { ReactNode } from "react";
 import { useDisconnect } from "wagmi";
 import { Wordmark } from "./logo";
+import { ComingSoonBadge } from "./pay-later";
 import { Loader } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
 import { Identicon } from "./identity";
@@ -19,8 +20,8 @@ export const APP_NAV = [
   { href: "/app/invoices", label: "Invoices", icon: FileText },
   { href: "/app/activity", label: "Activity", icon: Activity },
   { href: "/app/links", label: "Pay links", icon: Link2 },
-  { href: "/app/pay-later", label: "Pay later", icon: Clock },
-  { href: "/app/crypto-card", label: "Crypto card", icon: CreditCard },
+  { href: "/app/pay-later", label: "Pay later", icon: Clock, soon: true },
+  { href: "/app/crypto-card", label: "Crypto card", icon: CreditCard, soon: true },
   { href: "/app/agent-pay", label: "Agent Pay", icon: ShieldCheck },
   { href: "/app/people", label: "People", icon: Users },
   { href: "/app/settings", label: "Settings", icon: Settings },
@@ -85,10 +86,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         </div>
         <nav aria-label="App" className="grid gap-1">
-          {APP_NAV.map(({ href, label, icon: Icon }) => (
+          {APP_NAV.map(({ href, label, icon: Icon, ...rest }) => (
             <Link key={href} href={href} className="nav-link" aria-current={isActive(pathname, href) ? "page" : undefined}>
               <Icon aria-hidden className="h-[18px] w-[18px]" />
-              {label}
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              {"soon" in rest && rest.soon ? <ComingSoonBadge /> : null}
             </Link>
           ))}
         </nav>
@@ -119,10 +121,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav aria-label="App (mobile)" className="fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-line bg-raised px-1 pb-[env(safe-area-inset-bottom)] lg:hidden">
-        {APP_NAV.filter((item) => item.href !== "/app/settings").map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined} className={`flex min-h-[3.6rem] min-w-[4.4rem] shrink-0 flex-col items-center justify-center gap-0.5 text-[0.7rem] no-underline ${isActive(pathname, href) ? "text-emerald" : "text-muted"}`}>
+        {APP_NAV.filter((item) => item.href !== "/app/settings").map(({ href, label, icon: Icon, ...rest }) => (
+          <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined} className={`flex min-h-[3.6rem] min-w-[4.6rem] shrink-0 flex-col items-center justify-center gap-0.5 text-[0.7rem] no-underline ${isActive(pathname, href) ? "text-emerald" : "text-muted"}`}>
             <Icon aria-hidden className="h-5 w-5" />
             {label}
+            {"soon" in rest && rest.soon ? <span className="text-[0.58rem] font-semibold uppercase tracking-wide text-emerald">Soon</span> : null}
           </Link>
         ))}
       </nav>
@@ -135,11 +138,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function PageHead({ title, sub, actions }: { title: string; sub?: string; actions?: ReactNode }) {
+export function PageHead({ title, sub, actions, soon }: { title: string; sub?: string; actions?: ReactNode; soon?: boolean }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl">{title}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-3xl sm:text-4xl">{title}</h1>
+          {soon ? <ComingSoonBadge className="pl-badge-lg" /> : null}
+        </div>
         {sub ? <p className="mt-1 max-w-2xl text-sm text-muted">{sub}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

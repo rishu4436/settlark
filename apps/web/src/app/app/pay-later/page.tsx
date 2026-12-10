@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarClock, PiggyBank, ScrollText } from "lucide-react";
 import { PageHead } from "@/components/app-shell";
-import { ComingSoonBadge } from "@/components/pay-later";
 
 export const metadata: Metadata = { title: "Pay later" };
 
@@ -12,8 +11,8 @@ export default function AppPayLaterPage() {
       <PageHead
         title="Pay later"
         sub="Pay up to $500 later, without spending or selling your stocks or crypto."
+        soon
       />
-      <ComingSoonBadge className="pl-badge-lg mb-4" />
       <p className="max-w-xl text-lg">
         Pay now. Settle later. This option is not live yet. It will sit next to Pay on an invoice when it is available.
       </p>

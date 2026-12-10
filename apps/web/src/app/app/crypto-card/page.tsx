@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Globe2, Landmark, Shield } from "lucide-react";
 import { PageHead } from "@/components/app-shell";
-import { ComingSoonBadge } from "@/components/pay-later";
 import { MetalCard } from "@/components/crypto-card";
 
 export const metadata: Metadata = { title: "Crypto card" };
@@ -10,8 +9,7 @@ export const metadata: Metadata = { title: "Crypto card" };
 export default function AppCryptoCardPage() {
   return (
     <>
-      <PageHead title="Crypto card" sub="A metal card. Spend it globally. Coming soon." />
-      <ComingSoonBadge className="pl-badge-lg mb-5" />
+      <PageHead title="Crypto card" sub="A metal card. Spend it globally. Coming soon." soon />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_1fr] lg:items-center">
         <MetalCard />
         <div className="grid gap-4">
