@@ -18,28 +18,18 @@ export function SecurityConfig() {
   if (config.isError || !config.data) return <ErrorState message={errorText(config.error)} onRetry={() => void config.refetch()} />;
   const data = config.data;
   return (
-    <section className="card p-5">
-      <h2 className="font-display text-2xl">This deployment</h2>
-      <p className="mt-2 text-sm text-muted">
-        Chain {data.chainId}. Empty addresses are not deployed. The UI will not substitute one.
-      </p>
-      <ul className="mt-4 grid gap-2 text-sm">
+    <section className="mk-fact mk-deploy" aria-label="Deployment">
+      <header>
+        <strong>Chain {data.chainId}</strong>
+      </header>
+      <dl>
         {CONTRACTS.map(([key, label]) => (
-          <li key={key} className="flex items-center justify-between gap-3 border-b border-line py-2">
-            <span>{label}</span>
-            <span className="break-all text-right text-muted">{data.contracts[key] || "Contract not deployed"}</span>
-          </li>
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd className="break-all">{data.contracts[key] || "Not deployed"}</dd>
+          </div>
         ))}
-      </ul>
-      {data.capabilities ? (
-        <ul className="mt-4 grid gap-1 text-sm text-muted">
-          {Object.entries(data.capabilities).map(([key, value]) => (
-            <li key={key}>
-              {key}: {value}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      </dl>
     </section>
   );
 }

@@ -7,24 +7,16 @@ import {
   Receipt,
   RefreshCw,
   Sparkles,
-  Wallet,
   Zap,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Identicon } from "./identity";
 import { Wordmark } from "./logo";
+import { LandFooter, LandHeader } from "./land-chrome";
 import { PaymentStory } from "./payment-story";
 import { ComingSoonBadge } from "./pay-later";
 import { CryptoCardTeaser } from "./crypto-card";
 import { SettlarkMark } from "./settlark-mark";
-
-const NAV = [
-  ["/how-it-works", "How it works"],
-  ["/use-cases", "Use cases"],
-  ["/security", "Security"],
-  ["/developers", "Developers"],
-  ["/rewards-program", "Rewards"],
-  ["/faq", "FAQ"],
-] as const;
 
 const FROM = "0x5b38da6a701c568545dcfcb03fcb875f56beddc4";
 const TO = "0xab8483f64d9c6d1ecf9b849ae677dd3315835cb2";
@@ -32,34 +24,7 @@ const TO = "0xab8483f64d9c6d1ecf9b849ae677dd3315835cb2";
 export function Landing() {
   return (
     <div className="land">
-      <header className="land-header">
-        <Wordmark />
-        <nav className="land-links" aria-label="Primary">
-          {NAV.map(([href, label]) => (
-            <Link key={href} href={href}>
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="land-actions">
-          <Link href="/sign-in" className="btn btn-ghost btn-small">
-            Sign in
-          </Link>
-          <Link href="/app" className="btn btn-primary btn-small">
-            Open app <ArrowRight aria-hidden className="h-4 w-4" />
-          </Link>
-        </div>
-        <details className="land-menu">
-          <summary>Menu</summary>
-          <nav aria-label="Mobile">
-            {NAV.map(([href, label]) => (
-              <Link key={href} href={href}>
-                {label}
-              </Link>
-            ))}
-          </nav>
-        </details>
-      </header>
+      <LandHeader />
 
       <section className="land-hero" aria-labelledby="land-title">
         <div className="land-copy">
@@ -73,11 +38,8 @@ export function Landing() {
             Wallet-first invoicing, programmable commerce, and on-chain settlement — built for creators, teams, and modern businesses.
           </p>
           <div className="land-cta">
-            <Link href="/sign-in" className="btn btn-primary">
-              <Wallet aria-hidden className="h-4 w-4" /> Connect wallet <ArrowRight aria-hidden className="h-4 w-4" />
-            </Link>
-            <Link href="/how-it-works" className="btn btn-ghost">
-              <span className="land-play" aria-hidden /> See how it works
+            <Link href="/app" className="btn btn-primary">
+              Open app <ArrowRight aria-hidden className="h-4 w-4" />
             </Link>
           </div>
           <p className="land-trust">
@@ -192,7 +154,7 @@ export function Landing() {
             [Receipt, "Receipts", "On-chain, verifiable payment receipts with a permanent record."],
             [Sparkles, "Programmable settlement", "Integrate invoicing and payments into your apps, agents, and business workflows."],
           ].map(([Icon, title, body]) => {
-            const Mark = Icon as typeof Wallet;
+            const Mark = Icon as LucideIcon;
             return (
               <li key={title as string}>
                 <Mark aria-hidden className="h-4 w-4" />
@@ -257,34 +219,7 @@ export function Landing() {
         <CryptoCardTeaser />
       </section>
 
-      <footer className="land-footer">
-        <div>
-          <Wordmark />
-          <p>Wallet-first payments and programmable commerce on Aevum.</p>
-        </div>
-        <nav aria-label="Footer">
-          <div>
-            <p>Product</p>
-            <Link href="/app">SETTLARK Pay</Link>
-            <Link href="/developers">SETTLARK Studio</Link>
-            <Link href="/pay-later">Pay later</Link>
-            <Link href="/crypto-card">Crypto card</Link>
-          </div>
-          <div>
-            <p>Resources</p>
-            <Link href="/developers">Docs</Link>
-            <Link href="/developers">API reference</Link>
-            <Link href="/how-it-works">Guides</Link>
-          </div>
-          <div>
-            <p>Company</p>
-            <Link href="/security">Security</Link>
-            <Link href="/faq">FAQ</Link>
-            <Link href="/pricing">Pricing</Link>
-          </div>
-        </nav>
-        <p className="land-pill">Aevum Testnet · tUSD8 · Live now</p>
-      </footer>
+      <LandFooter />
     </div>
   );
 }

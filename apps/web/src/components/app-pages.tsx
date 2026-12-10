@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowUpRight, Plus, Trash2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, LogOut, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, type Address } from "viem";
-import { useAccount, useBalance, useReadContract, useSignMessage } from "wagmi";
+import { useAccount, useBalance, useDisconnect, useReadContract, useSignMessage } from "wagmi";
 import { PageHead } from "./app-shell";
 import { Identicon, StatusChip, WhoTag } from "./identity";
 import { InvoiceRows, ListSkeleton, day } from "./invoice-list";
@@ -599,6 +599,10 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const { address: connected } = useAccount();
   const { signMessageAsync } = useSignMessage();
+  const { disconnect } = useDisconnect();
+  const router = useRouter();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [handle, setHandle] = useState("");
   const debounced = useDebounced(handle.trim(), 300);
   const [check, setCheck] = useState<CheckResult | null>(null);
@@ -657,6 +661,20 @@ export function SettingsPage() {
       setClaimError(errorText(e));
     } finally {
       setClaiming(false);
+    }
+  }
+
+  async function logOut() {
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      await api("/api/v1/auth/signout", { method: "POST" });
+      disconnect();
+      router.push("/");
+      queryClient.clear();
+    } catch (e) {
+      setLogoutError(errorText(e));
+      setLoggingOut(false);
     }
   }
 
@@ -750,6 +768,16 @@ export function SettingsPage() {
         <section className="card grid content-start gap-2 p-5 lg:col-span-2">
           <h2 className="font-display text-xl">Look someone up</h2>
           <LookupBox />
+        </section>
+
+        <section className="card grid content-start gap-3 p-5 lg:col-span-2" aria-labelledby="session-h">
+          <h2 id="session-h" className="font-display text-xl">Session</h2>
+          <p className="text-sm text-muted">Log out of SETTLARK on this device. Your wallet stays yours; you can sign in again any time.</p>
+          <button type="button" className="btn btn-ghost justify-self-start" data-testid="logout" disabled={loggingOut} onClick={() => void logOut()}>
+            {loggingOut ? <Loader size={20} label="Logging out" /> : <LogOut aria-hidden className="h-4 w-4" />}
+            {loggingOut ? "Logging out…" : "Log out"}
+          </button>
+          {logoutError ? <Alert>{logoutError}</Alert> : null}
         </section>
       </div>
       <p className="mt-6 text-xs text-muted">Connected wallet in this tab: {connected ? shortAddr(connected) : "none"}. Signed-in wallet: {shortAddr(p.address)}.</p>

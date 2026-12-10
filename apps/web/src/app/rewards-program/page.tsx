@@ -1,59 +1,116 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { LEVELS, MISSION_RULES } from "@settlark/core";
-import { SiteFrame } from "@/components/site-frame";
+import { LEVELS, MISSION_RULES, type MissionKey } from "@settlark/core";
+import { FactCard, MarketingShell, OpenAppBand, PageHero, Section } from "@/components/marketing";
 
-export const metadata: Metadata = { title: "Rewards" };
+export const metadata: Metadata = {
+  title: "Rewards",
+  description: "SLP are non-transferable application points for using SETTLARK. They are not a token, a prize or a yield.",
+};
+
+const LIVE: readonly Exclude<MissionKey, "campaign_code">[] = [
+  "secure_wallet",
+  "verified_account",
+  "first_issued_invoice",
+  "first_received_payment",
+  "first_checkout_sale",
+  "first_payout",
+  "welcome_referred",
+];
+
+const TITLES: Record<string, string> = {
+  secure_wallet: "Connect a wallet",
+  verified_account: "Verify your email",
+  complete_onboarding: "Finish setup",
+  first_issued_invoice: "Send your first invoice",
+  first_received_payment: "Get your first payment",
+  first_checkout_sale: "Make your first checkout sale",
+  first_payout: "Settle your first payout",
+  configure_agent_policy: "Set an agent spending policy",
+  first_autonomous_workflow: "Run a workflow on its own",
+  connect_merchant_api: "Connect the merchant API",
+  invite_verified: "Invite someone who joins",
+  activate_referred: "Your invitee gets paid",
+  refer_retained: "Your invitee sticks around",
+  weekly_usage: "Weekly activity",
+  welcome_referred: "Welcome bonus",
+};
+
+function limit(rule: (typeof MISSION_RULES)[keyof typeof MISSION_RULES]): string {
+  return rule.once ? "Once" : rule.maxAwards ? `Up to ${rule.maxAwards}` : "Repeats";
+}
 
 export default function RewardsProgramPage() {
+  const rules = Object.values(MISSION_RULES);
+  const live = rules.filter((rule) => (LIVE as readonly string[]).includes(rule.key));
+  const later = rules.filter((rule) => !(LIVE as readonly string[]).includes(rule.key));
   return (
-    <SiteFrame>
-      <article className="mx-auto max-w-page px-4 py-14">
-        <h1 className="font-display text-5xl">Rewards program</h1>
-        <p className="mt-4 max-w-2xl text-lg text-muted">SLP are non-transferable application points. They are not a token, not a prize, and not a yield claim. Testnet activity does not create a cash entitlement.</p>
-        <h2 className="font-display mt-10 text-3xl">Published levels</h2>
-        <table className="mt-4 w-full border-collapse text-left text-sm">
-          <caption className="sr-only">Point levels from the published rules</caption>
-          <thead>
-            <tr className="border-b border-line">
-              <th className="py-2 font-medium" scope="col">Level</th>
-              <th className="py-2 font-medium" scope="col">Lifetime points</th>
-            </tr>
-          </thead>
-          <tbody>
-            {LEVELS.map((level) => (
-              <tr key={level.name} className="border-b border-line">
-                <td className="py-2">{level.name}</td>
-                <td className="num py-2">{level.min.toString()}</td>
+    <MarketingShell>
+      <PageHero
+        kicker="Rewards"
+        title={<>Points for <em>getting started</em>.</>}
+        lede="SLP are non-transferable application points. They are not a token, not a prize and not a yield. Testnet activity does not create a cash entitlement."
+        aside={
+          <FactCard
+            title="SLP points"
+            rows={[
+              ["Transferable", "No"],
+              ["Cash value", "None"],
+              ["Season", "Genesis"],
+              ["Counted after", "5 confirmations"],
+            ]}
+            note="Your balance, level and leaderboard rank live in the app."
+          />
+        }
+      />
+
+      <Section id="missions" kicker="Missions" title="Earning today." lede="These missions award points in the app right now.">
+        <div className="mk-table-wrap">
+          <table className="mk-table">
+            <caption className="sr-only">Missions that award points today</caption>
+            <thead>
+              <tr>
+                <th scope="col">Mission</th>
+                <th scope="col">Limit</th>
+                <th scope="col" className="mk-num">Points</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <h2 className="font-display mt-10 text-3xl">Published missions</h2>
-        <table className="mt-4 w-full border-collapse text-left text-sm">
-          <caption className="sr-only">Mission points from the published rules</caption>
-          <thead>
-            <tr className="border-b border-line">
-              <th className="py-2 font-medium" scope="col">Mission</th>
-              <th className="py-2 font-medium" scope="col">Points</th>
-              <th className="py-2 font-medium" scope="col">Limit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Object.values(MISSION_RULES).map((rule) => (
-              <tr key={rule.key} className="border-b border-line">
-                <td className="py-2">{rule.key.replaceAll("_", " ")}</td>
-                <td className="num py-2">{rule.points.toString()}</td>
-                <td className="py-2 text-muted">{rule.once ? "Once" : rule.maxAwards ? `Up to ${rule.maxAwards}` : "Repeatable"}</td>
+            </thead>
+            <tbody>
+              {live.map((rule) => (
+                <tr key={rule.key}>
+                  <td>{TITLES[rule.key] ?? rule.key.replaceAll("_", " ")}</td>
+                  <td>{limit(rule)}</td>
+                  <td className="mk-num">+{rule.points.toString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mk-note-line">Published rules not switched on yet: {later.map((rule) => (TITLES[rule.key] ?? rule.key).toLowerCase()).join(", ")}.</p>
+      </Section>
+
+      <Section id="levels" kicker="Levels" title="Six levels." lede="Your level follows your lifetime points.">
+        <div className="mk-table-wrap">
+          <table className="mk-table">
+            <caption className="sr-only">Levels from the published rules</caption>
+            <thead>
+              <tr>
+                <th scope="col">Level</th>
+                <th scope="col" className="mk-num">Lifetime points</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-6 max-w-2xl text-sm text-muted">Your ledger, level, and opt-in alias are loaded from the API after you sign in. This table is the rule schedule, not your balance.</p>
-        <Link href="/app/rewards" className="btn btn-primary mt-6">
-          Open your rewards
-        </Link>
-      </article>
-    </SiteFrame>
+            </thead>
+            <tbody>
+              {LEVELS.map((level) => (
+                <tr key={level.name}>
+                  <td>{level.name}</td>
+                  <td className="mk-num">{level.min.toLocaleString("en-US")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <OpenAppBand title="See your points" body="Open the app to see your balance, level and invite link." />
+    </MarketingShell>
   );
 }
