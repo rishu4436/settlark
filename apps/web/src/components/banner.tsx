@@ -1,7 +1,11 @@
+import Link from "next/link";
+
 export function TestnetBanner() {
   return (
-    <p className="bg-ink px-4 py-2 text-center text-sm text-[#f3efe6]">
-      Aevum testnet. tUSD8 and tQDAY have no monetary value.
+    <p className="land-banner">
+      <span className="land-live" aria-hidden />
+      Aevum Testnet is live · Pay with tUSD8, a test asset with no cash value.
+      <Link href="/how-it-works">Learn more</Link>
     </p>
   );
 }

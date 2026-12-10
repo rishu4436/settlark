@@ -79,7 +79,7 @@ Free-tier limitations:
    current deployment; `GUARDIAN_ADDRESS` was the deployer address.)
    Demo journey: `apps/worker/scripts/testnet-journey.ts` (see `docs/EVIDENCE.md`); it needs the payer and worker keys in
    the environment and refuses to run unless the RPC reports chain 44005.
-2. **Database**: managed Postgres. Run migrations once as an explicit step: `DATABASE_URL=... pnpm db:migrate`.
+2. **Database**: managed Postgres. Run migrations once as an explicit step: `DATABASE_URL=... pnpm db:migrate`. The web API also applies pending migrations through `databaseReady()` on its first request. The Agent Pay delivery release adds `0007_agent_pay_delivery.sql`, which adds result, result hash, delivery timestamp, and delivery error columns to `agent_pay_quotes`. On Vercel, stage a production build without a domain, request `/api/health?ready=1` on that build, and confirm readiness before assigning the live domain.
 3. **Web** (Next.js, e.g. Vercel): set the web env below; build `pnpm --filter @settlark/web build`.
 4. **Worker** (long-running host): `pnpm --filter @settlark/worker start` with the worker env.
 5. **Providers** (long-running host): `pnpm --filter @settlark/providers start`. Each provider then has to be registered

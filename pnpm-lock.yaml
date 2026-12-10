@@ -35,6 +35,9 @@ importers:
       '@settlark/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@settlark/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(postgres@3.4.7)

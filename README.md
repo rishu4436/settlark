@@ -40,6 +40,10 @@ Routes: `/`, `/sign-in`, `/app`, `/app/invoices`, `/app/invoices/new` (`?mode=li
 `/app/activity`, `/app/links`, `/app/people`, `/app/settings`, `/invoice/[token]` (payer card + receipt), and the
 legacy tools at `/studio/*`. The evidence and tx hashes are in `docs/EVIDENCE.md`.
 
+## Agent Pay (Aevum testnet)
+
+See [Agent Pay](docs/AGENT_PAY.md) for the opt-in scoped vault, owner grants, direct tUSD8 payments, and delivery receipts. The hosted MCP gateway can discover services, prepare payments, verify a transaction, and retrieve history. A separate agent wallet signs and broadcasts the prepared vault call. The available services return a document SHA-256 fingerprint and Bitcoin market data from CoinGecko. See [MCP gateway](docs/MCP_GATEWAY.md) for the signer boundary and [release evidence](docs/evidence/agent-pay-complete-2026-12-10.json) for the observed testnet transactions and remaining integration limits.
+
 ## Quick start (local)
 
 ```bash

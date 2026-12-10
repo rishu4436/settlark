@@ -43,6 +43,20 @@
       "when": 1796871454586,
       "tag": "0005_lifecycle_privacy_nonces",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796928000000,
+      "tag": "0006_agent_pay",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796930000000,
+      "tag": "0007_agent_pay_delivery",
+      "breakpoints": true
     }
   ]
 }

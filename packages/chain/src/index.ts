@@ -14,9 +14,9 @@ import {
   type PublicClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { batchAbi, checkoutAbi, claimAbi, escrowAbi, mockTokenAbi, subscriptionAbi } from "./abis.generated";
+import { agentVaultAbi, batchAbi, checkoutAbi, claimAbi, escrowAbi, mockTokenAbi, subscriptionAbi } from "./abis.generated";
 
-export { batchAbi, checkoutAbi, claimAbi, escrowAbi, mockTokenAbi, subscriptionAbi };
+export { agentVaultAbi, batchAbi, checkoutAbi, claimAbi, escrowAbi, mockTokenAbi, subscriptionAbi };
 
 /**
  * Canonical network definition. Single source of truth for chain id, RPC, explorer, token and decimals.

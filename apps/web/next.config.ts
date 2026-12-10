@@ -3,7 +3,9 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const require = createRequire(import.meta.url);
-const injectedConnector = path.join(path.dirname(require.resolve("@wagmi/core/package.json")), "dist/esm/connectors/injected.js");
+// Resolve through the declared wagmi dependency: strict pnpm installs need not hoist @wagmi/core.
+const wagmiRequire = createRequire(require.resolve("wagmi/package.json"));
+const injectedConnector = path.join(path.dirname(wagmiRequire.resolve("@wagmi/core/package.json")), "dist/esm/connectors/injected.js");
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },

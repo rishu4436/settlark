@@ -28,3 +28,5 @@ Thumbs.db
 .idea/
 .vscode/
 apps/web/public/uploads/
+.env*
+.secrets/

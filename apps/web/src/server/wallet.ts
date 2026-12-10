@@ -27,6 +27,8 @@ import {
 import { checkoutAbi, explorerTx, paymentIdOf, publicClientFor, refOf, TUSD8_ADDRESS } from "@settlark/chain";
 import { getDb, schema } from "@settlark/db";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
+import { appOrigin } from "./origin";
+export { appOrigin };
 import { requireCsrf, requireUser, readSession } from "./session";
 import { requireContract, termsHashOf } from "./onchain";
 import { rateLimit } from "./rateLimit";
@@ -66,11 +68,6 @@ export async function identitiesFor(addresses: (string | null | undefined)[]): P
   if (list.length === 0) return {};
   const rows = await db().select().from(schema.usernames).where(inArray(schema.usernames.address, list));
   return Object.fromEntries(rows.map((r) => [r.address, identityLevel(r)]));
-}
-
-export function appOrigin(): { domain: string; uri: string } {
-  const url = new URL(process.env.APP_ORIGIN ?? "http://localhost:3000");
-  return { domain: url.host, uri: url.origin };
 }
 
 export async function handlesFor(addresses: (string | null | undefined)[]): Promise<Record<string, string>> {

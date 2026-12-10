@@ -33,6 +33,9 @@ export default function DevelopersPage() {
 
 POST /api/v1/payments/confirm
 { "kind": "invoice", "id": "<invoice uuid>", "txHash": "0x…" }`}</pre>
+        <Link href="/developers/mcp" className="btn btn-ghost mt-6">
+          Hosted MCP
+        </Link>
         <Link href="/studio/developers" className="btn btn-primary mt-6">
           Open the workspace
         </Link>

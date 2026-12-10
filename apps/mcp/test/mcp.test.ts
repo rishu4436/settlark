@@ -1,5 +1,6 @@
 /** MCP tool authorization against a real migrated Postgres. Skipped without TEST_DATABASE_URL. */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDatabase, testDatabaseAvailable } from "@settlark/db/testing";
 
 const enabled = testDatabaseAvailable();
@@ -59,6 +60,36 @@ describe.skipIf(!enabled)("MCP tools", () => {
     as(owner, orgA);
     await expect(callTool("invoices", { privateKey: "0x00" })).rejects.toThrow(/cannot sign/);
     await expect(callTool("invoices", { token: "wrong" })).rejects.toThrow(/does not map/);
+  });
+
+  it("links Agent Pay to the issuing user and gates unsigned writes by MCP role", async () => {
+    const token = `sl_agent_${"m".repeat(43)}`;
+    const addr = (x: string) => `0x${x.repeat(40)}`;
+    const chainId = 44005;
+    const checksum = createHash("sha256").update(token).digest("hex");
+    await sql`insert into agent_pay_credentials (user_id, owner, agent, chain_id, token_hash, expires_at)
+      values (${owner}, ${addr("1")}, ${addr("2")}, ${chainId}, ${checksum}, now() + interval '1 day')`;
+    const outbound = vi.fn().mockResolvedValue(Response.json({
+      owner: addr("1"), agent: addr("2"), chainId, token: addr("3"), vault: addr("4"), recipient: addr("5"),
+      blockNumber: "42", balance: "1000000", frozen: false, allowed: true, epoch: "1", expiry: "4000000000",
+      perPayment: "1000000", aggregateCap: "1000000", dailyCap: "1000000", spent: "0", active: true, remaining: "1000000",
+    }));
+    vi.stubEnv("SETTLARK_AGENT_PAY_API_KEY", token);
+    vi.stubEnv("SETTLARK_API_URL", "https://example.test");
+    vi.stubEnv("SETTLARK_AGENT_PAY_ORG_ID", orgA);
+    vi.stubGlobal("fetch", outbound);
+    try {
+      as(viewer, orgA);
+      await expect(callTool("agent_pay_budget", {})).rejects.toThrow(/not active for the mapped MCP user/);
+      await expect(callTool("agent_pay_prepare", { quoteId: "quote" })).rejects.toThrow(/cannot orders.write/);
+      expect(outbound).not.toHaveBeenCalled();
+      as(owner, orgA);
+      await expect(callTool("agent_pay_budget", {})).resolves.toMatchObject({ signed: false, budget: { remaining: "1000000" } });
+      expect(outbound.mock.calls[0]![1].headers.get("authorization")).toBe(`Bearer ${token}`);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("lists only the mapped org's invoices", async () => {
