@@ -32,3 +32,11 @@ Used in: header wordmark everywhere, sign-in card, landing hero (`MarkLoop`), pa
 `PhaseRail` (all wallet flows, as the tx-confirmation indicator), receipt (payer: success; sender: "Payment received").
 Preview: `docs/settlark-mark-animation.gif`, `docs/screenshots/brand-mark.png`. Check with
 `BRAND_URL=<url> BRAND_DIR=out node apps/web/e2e/brand-verify.mjs`.
+
+## Loading indicator
+
+`<Loader size label variant="inline|page" state="loading|sending|receiving">` (`components/settlark-mark.tsx`) wraps the arrow-S mark.
+`loading` is a neutral continuous state: the light pulse sweeps both ways and both arrowheads breathe (no direction).
+`prefers-reduced-motion: reduce` stops all of it. `role="status"`, `aria-live="polite"`, `aria-label` = label.
+`Button` takes `loading`, `loadingState`, `loadingLabel`. Route fallbacks: `app/loading.tsx`, `app/app/loading.tsx`,
+`app/invoice/[token]/loading.tsx`. Preview: `docs/loading-demo.gif`.
