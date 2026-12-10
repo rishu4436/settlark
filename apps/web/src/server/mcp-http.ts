@@ -14,6 +14,8 @@ const TOOLS = [
   { name: "agent_pay_verify", description: "Verify a hash the agent already broadcast. Does not sign.", readOnly: false },
   { name: "agent_pay_receipt", description: "Read a verified receipt and service result. Does not sign.", readOnly: true },
   { name: "agent_pay_execute", description: "Hosted MCP cannot sign. Returns SIGNER_REQUIRED. Use a local agent key.", readOnly: false },
+  { name: "agent_pay_status", description: "Quote or receipt status. Does not sign.", readOnly: true },
+  { name: "agent_pay_history", description: "Recent quotes for this credential. Does not sign.", readOnly: true },
 ] as const;
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
@@ -35,7 +37,7 @@ function toolSchema(name: string): Record<string, unknown> {
     properties.idempotencyKey = { type: "string" };
     required.push("serviceId", "input", "idempotencyKey");
   }
-  if (name === "agent_pay_prepare" || name === "agent_pay_receipt") {
+  if (name === "agent_pay_prepare" || name === "agent_pay_receipt" || name === "agent_pay_status") {
     properties.quoteId = { type: "string" };
     required.push("quoteId");
   }
@@ -73,7 +75,8 @@ async function callTool(name: string, args: Record<string, unknown>, bearer: str
   if (name === "agent_pay_quote") return agentPay(bearer, ["quote"], "POST", args);
   if (name === "agent_pay_prepare") return agentPay(bearer, ["prepare"], "POST", { quoteId: args.quoteId });
   if (name === "agent_pay_verify") return agentPay(bearer, ["verify"], "POST", { quoteId: args.quoteId, txHash: args.txHash });
-  if (name === "agent_pay_receipt") return agentPay(bearer, ["receipt", String(args.quoteId ?? "")], "GET");
+  if (name === "agent_pay_receipt" || name === "agent_pay_status") return agentPay(bearer, ["receipt", String(args.quoteId ?? "")], "GET");
+  if (name === "agent_pay_history") return agentPay(bearer, ["quotes"], "GET");
   throw new HttpError(`Unknown tool ${name}`, 404, "not_found");
 }
 

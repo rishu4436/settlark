@@ -16,6 +16,7 @@ import { TxStillPending, txErrorText, waitForOutcome } from "@/lib/tx";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
 import { getRecipientList, usdAmount } from "./vault-input";
 import { CredentialsPanel } from "./credentials-panel";
+import { ConnectMcp } from "./connect-mcp";
 
 type RemoteConfig = { chainId?: number; token?: unknown; vault?: unknown; enabled?: boolean };
 type Operation =
@@ -338,8 +339,12 @@ function VaultPanel({ chain, token, vault, owner, access, credentialOwnerMatches
           </form>
         </section>
       </div>
-      {owner && tokenOK ? credentialOwnerMatches ? <CredentialsPanel owner={owner} />
-        : <p className="card p-4 text-sm text-muted">To manage Agent API credentials, connect the account’s verified primary wallet on this network.</p> : null}
+      {owner && tokenOK ? credentialOwnerMatches ? (
+        <>
+          <CredentialsPanel owner={owner} />
+          <ConnectMcp />
+        </>
+      ) : <p className="card p-4 text-sm text-muted">To manage Agent API credentials, connect the account’s verified primary wallet on this network.</p> : null}
     </div>
   );
 }

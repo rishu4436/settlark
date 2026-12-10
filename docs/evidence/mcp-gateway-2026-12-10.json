@@ -1,0 +1,27 @@
+{
+  "retrievedAt": "2026-12-10",
+  "sourceSha": "3c449c9+",
+  "network": { "chainId": 44005, "rpc": "https://rpc-test.qday.info", "token": "0x456569838f1d43009A91ebA4263147Afd7233483", "vault": "0x60F7B843FB057CdE502D334727679A2503a1566F" },
+  "hostedMcp": "https://settlark.vercel.app/api/mcp",
+  "gates": {
+    "hosted_handshake_unauthenticated": "HOSTED_VERIFIED",
+    "hosted_tools_authenticated": "BUILT",
+    "local_stdio": "BUILT",
+    "vault_direct_payment": "AEVUM_VERIFIED",
+    "bitcoin_market_service": "BUILT",
+    "hosted_signing": "BLOCKED",
+    "oauth": "BLOCKED",
+    "native_x402_purchase": "BLOCKED",
+    "llm_driven_purchase": "BLOCKED",
+    "codex_live": "BLOCKED",
+    "claude_live": "BLOCKED",
+    "grok_session_mcp": "BLOCKED"
+  },
+  "notes": [
+    "Unauthenticated POST initialize to /api/mcp returned HTTP 401 on production.",
+    "GET /api/mcp returns transport metadata without a secret.",
+    "Agent grant was revoked (epoch 2, remaining 0). Do not reuse that authorization.",
+    "signet.qday.info/supported lists exact on eip155:44005; vault funds cannot use EIP-3009 exact.",
+    "Hosted agent_pay_execute returns SIGNER_REQUIRED by design."
+  ]
+}

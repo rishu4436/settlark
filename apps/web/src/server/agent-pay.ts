@@ -274,6 +274,49 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
   const [route, id] = path;
   if (path.length > 2) throw new HttpError("Unknown Agent Pay route", 404, "not_found");
   if (request.method === "GET" && route === "config" && !id) return respond(publicConfig());
+  if (request.method === "GET" && route === "ready" && !id) {
+    const config = publicConfig();
+    let rpc = "unknown";
+    let tokenDecimals: number | null = null;
+    try {
+      const client = publicClientFor(config.chainId, process.env.RPC_URL);
+      if ((await client.getChainId()) !== config.chainId) rpc = "wrong_chain";
+      else {
+        rpc = "ok";
+        tokenDecimals = Number(await client.readContract({ abi: erc20Abi, address: config.token, functionName: "decimals" }));
+      }
+    } catch {
+      rpc = "unavailable";
+    }
+    const ready = Boolean(config.enabled && rpc === "ok" && tokenDecimals === TUSD8_DECIMALS && config.vault);
+    return respond({
+      configured: Boolean(config.vault),
+      enabled: config.enabled,
+      ready,
+      chainId: config.chainId,
+      token: config.token,
+      vault: config.vault,
+      rpc,
+      tokenDecimals,
+      mcp: { hosted: true, path: "/api/mcp", transport: "streamable-http", signs: false, auth: "private_bearer" },
+      signer: { hosted: false, code: "SIGNER_REQUIRED" },
+    });
+  }
+  if (request.method === "GET" && route === "quotes" && !id) {
+    const config = activeConfig();
+    const credential = await bearer(request, config.chainId);
+    const rows = await db().select({
+      id: schema.agentPayQuotes.id,
+      serviceId: schema.agentPayQuotes.serviceId,
+      amount: schema.agentPayQuotes.amount,
+      txHash: schema.agentPayQuotes.txHash,
+      verifiedAt: schema.agentPayQuotes.verifiedAt,
+      expiresAt: schema.agentPayQuotes.expiresAt,
+      recipient: schema.agentPayQuotes.recipient,
+    }).from(schema.agentPayQuotes).where(eq(schema.agentPayQuotes.credentialId, credential.id))
+      .orderBy(desc(schema.agentPayQuotes.createdAt)).limit(50);
+    return respond({ quotes: rows.map((row) => ({ ...row, explorer: row.txHash ? explorerTx(config.chainId, row.txHash as Hex) : null })) });
+  }
   if (request.method === "GET" && route === "services" && !id) {
     const config = publicConfig();
     return respond({
