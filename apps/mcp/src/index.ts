@@ -34,7 +34,7 @@ async function handle(message: Rpc): Promise<void> {
     respond({
       jsonrpc: "2.0",
       id: message.id,
-      result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+      result: { tools: TOOLS.map(({ name, description, inputSchema, readOnly }) => ({ name, description, inputSchema, annotations: { readOnlyHint: readOnly } })) },
     });
     return;
   }

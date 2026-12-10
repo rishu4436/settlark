@@ -728,3 +728,43 @@ export const accountPrefs = pgTable("account_prefs", {
   senderDetails: text("sender_details"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+// Agent Pay credentials are scoped to one owner, one verified chain and one agent.
+export const agentPayCredentials = pgTable("agent_pay_credentials", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  owner: text("owner").notNull(),
+  agent: text("agent").notNull(),
+  chainId: integer("chain_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+  revokedAt: ts("revoked_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("agent_pay_credentials_hash").on(t.tokenHash)]);
+
+export const agentPayQuotes = pgTable("agent_pay_quotes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  credentialId: uuid("credential_id").notNull().references(() => agentPayCredentials.id),
+  serviceId: text("service_id").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  inputHash: text("input_hash").notNull(),
+  chainId: integer("chain_id").notNull(),
+  token: text("token").notNull(),
+  vault: text("vault").notNull(),
+  owner: text("owner").notNull(),
+  agent: text("agent").notNull(),
+  recipient: text("recipient").notNull(),
+  amount: money("amount").notNull(),
+  paymentRef: text("payment_ref").notNull(),
+  epoch: money("epoch"),
+  deadline: money("deadline"),
+  txHash: text("tx_hash"),
+  blockNumber: money("block_number"),
+  blockHash: text("block_hash"),
+  verifiedAt: ts("verified_at"),
+  expiresAt: ts("expires_at").notNull(),
+}, (t) => [
+  uniqueIndex("agent_pay_quotes_idempotency").on(t.credentialId, t.idempotencyKey),
+  uniqueIndex("agent_pay_quotes_payment_ref").on(t.chainId, t.vault, t.paymentRef),
+  uniqueIndex("agent_pay_quotes_tx").on(t.chainId, t.txHash),
+]);
