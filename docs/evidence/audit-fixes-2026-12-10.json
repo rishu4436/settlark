@@ -1,0 +1,646 @@
+{
+  "title": "SETTLARK audit fixes (10 Dec 2026) - live verification on QDay Aevum testnet",
+  "label": "Verified (live testnet, API + chain, script apps/web/e2e/audit-verify.ts)",
+  "app": "https://settlark.vercel.app",
+  "chainIdFromRpc": 44005,
+  "checkout": "0x5dB54463FE248eb218F0909591974f065f45b656",
+  "commit": "68b7451048b9391ac5f5a5dfe79bd339ee99b162",
+  "vercelDeployment": "dpl_EPFghHHBdWQgHEqeTNynareGdKdv",
+  "renderDeploy": "dep-dcd1juk9v7es738l0h6g",
+  "wallets": {
+    "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110 (@lark_merchant)",
+    "payer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c (@lark_payer)",
+    "wrongWallet": "0x28F5782af5571a0cD085A323E25755a1BdBa5514 (testnet fee-recipient wallet; claimed @lark_audit_9c7b during the replay test)"
+  },
+  "setupTx": {
+    "fund-wrong-wallet-0.01-tQDAY": "https://explorer-test.qday.info/tx/0x2bf43802e1c8e24418fc2211ce683c7ef4a447c111fe912cb7caef4ae39146f6"
+  },
+  "run1": {
+    "startedAt": "2026-12-10T03:19:08.651Z",
+    "usernameClaimChecks": [
+      {
+        "name": "claim message is domain-bound with a server nonce and expiry",
+        "pass": true,
+        "detail": {
+          "firstLine": "settlark.vercel.app wants you to claim a SETTLARK username with your Ethereum account:"
+        }
+      },
+      {
+        "name": "first claim with the server-issued message succeeds",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "handle": "lark_audit_9c7b"
+        }
+      },
+      {
+        "name": "replaying the same valid signature is rejected",
+        "pass": true,
+        "detail": {
+          "status": 401,
+          "code": "replay"
+        }
+      },
+      {
+        "name": "pre-audit claim format (no nonce/domain) is rejected",
+        "pass": true,
+        "detail": {
+          "status": 400
+        }
+      },
+      {
+        "name": "a claim message for another domain is rejected",
+        "pass": true,
+        "detail": {
+          "status": 401
+        }
+      }
+    ],
+    "txs": {
+      "restricted-create": "https://explorer-test.qday.info/tx/0xf918f9e551e49137ca8d06ddc576703c0b1a2d04a6fc5e30de525ad84c9363ed",
+      "wrong-wallet-pay": "https://explorer-test.qday.info/tx/0x0ef1119a6c68490ef55422c1291393c5049d97c284464810e333d9da40c2afdd",
+      "restricted-pay-right-wallet-approve": "https://explorer-test.qday.info/tx/0x61cb1410a6c8b198ab50993b9e2db5d1c2bea396f4128066997b95ee3b8f9b6d",
+      "restricted-pay-right-wallet": "https://explorer-test.qday.info/tx/0xa55c7bb3259be63f1886599a8d7a39dff056105ba7a6105d2c9484b765fe212d",
+      "cancel-create": "https://explorer-test.qday.info/tx/0xf78bbfb00cdd848ccab2f13631f4fa009610eb7a5f3dd004613c29f0bb6052c1",
+      "cancel": "https://explorer-test.qday.info/tx/0x047bea18d6af45d201ef4c92fe0d8825f67b695b5c1ac36c8966710e9d1753d2",
+      "cancelled-pay-approve": "https://explorer-test.qday.info/tx/0x7e3ab33a7d4df8aa1efef3a31550d02315568519307d7d897b65f719ba277706",
+      "pay-cancelled-invoice": "https://explorer-test.qday.info/tx/0x7139a34937945cf357d0f6f869a4c5c93de377ec4e161d10b9b1bf1a06232a19"
+    },
+    "note": "Run 1 also passed the cancel, wrong-wallet and restricted-pay checks; its 3 failures were bugs in the verification script (sent the memo as 'memo' instead of 'note', used GET invoices/:id instead of invoices/detail/:id, passed a decimal amount to fees/estimate). Fixed and re-run as run 2.",
+    "allChecks": [
+      {
+        "name": "claim message is domain-bound with a server nonce and expiry",
+        "pass": true,
+        "detail": {
+          "firstLine": "settlark.vercel.app wants you to claim a SETTLARK username with your Ethereum account:"
+        }
+      },
+      {
+        "name": "first claim with the server-issued message succeeds",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "handle": "lark_audit_9c7b"
+        }
+      },
+      {
+        "name": "replaying the same valid signature is rejected",
+        "pass": true,
+        "detail": {
+          "status": 401,
+          "code": "replay"
+        }
+      },
+      {
+        "name": "pre-audit claim format (no nonce/domain) is rejected",
+        "pass": true,
+        "detail": {
+          "status": 400
+        }
+      },
+      {
+        "name": "a claim message for another domain is rejected",
+        "pass": true,
+        "detail": {
+          "status": 401
+        }
+      },
+      {
+        "name": "identity is labelled wallet-verified, not business-verified",
+        "pass": true,
+        "detail": {
+          "identity": {
+            "level": "wallet_verified",
+            "walletProof": "signature",
+            "businessVerifiedAt": null,
+            "businessName": null,
+            "note": "Your @name proves you control this wallet. It does not verify a real-world business; business review is not available yet."
+          }
+        }
+      },
+      {
+        "name": "send creates a draft, bound to the payer wallet, private by default",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "draft",
+          "expectedPayer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+          "detailsPublic": false
+        }
+      },
+      {
+        "name": "payer does not see the invoice while it is only a draft",
+        "pass": true
+      },
+      {
+        "name": "public link does not offer a draft for payment",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "draft"
+        }
+      },
+      {
+        "name": "restricted-create: server accepts the publishing report",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "publishing"
+        }
+      },
+      {
+        "name": "restricted-create: create mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332587"
+        }
+      },
+      {
+        "name": "restricted-create: invoice becomes issued only after the chain has the terms",
+        "pass": true,
+        "detail": {
+          "status": "issued",
+          "lastSyncError": null
+        }
+      },
+      {
+        "name": "on-chain terms bind the payer wallet (expectedPayer)",
+        "pass": true,
+        "detail": {
+          "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+          "expectedPayer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c"
+        }
+      },
+      {
+        "name": "anonymous public link hides memo, lines and parties",
+        "pass": true,
+        "detail": {
+          "redacted": true,
+          "restrictedTo": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c"
+        }
+      },
+      {
+        "name": "the bound payer, signed in, sees the full details",
+        "pass": false
+      },
+      {
+        "name": "another signed-in wallet still gets the redacted view",
+        "pass": true
+      },
+      {
+        "name": "wrong wallet pay is rejected in simulation",
+        "pass": true,
+        "detail": {
+          "error": "UnexpectedPayer"
+        }
+      },
+      {
+        "name": "wrong wallet pay mined on chain reverts",
+        "pass": true,
+        "detail": {
+          "status": "reverted",
+          "block": "5332591"
+        }
+      },
+      {
+        "name": "right wallet pay mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332599"
+        }
+      },
+      {
+        "name": "payment confirmed after finality",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "body": "confirmed"
+        }
+      },
+      {
+        "name": "receipt attributes the actual payer from the Paid event",
+        "pass": false,
+        "detail": {}
+      },
+      {
+        "name": "cancel-create: server accepts the publishing report",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "publishing"
+        }
+      },
+      {
+        "name": "cancel-create: create mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332609"
+        }
+      },
+      {
+        "name": "cancel-create: invoice becomes issued only after the chain has the terms",
+        "pass": true,
+        "detail": {
+          "status": "issued",
+          "lastSyncError": null
+        }
+      },
+      {
+        "name": "a published invoice cannot be cancelled DB-only (409 onchain_cancel_required)",
+        "pass": true,
+        "detail": {
+          "status": 409,
+          "code": "onchain_cancel_required"
+        }
+      },
+      {
+        "name": "server records the cancelling state",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "cancelling"
+        }
+      },
+      {
+        "name": "invoice becomes cancelled from the final on-chain state",
+        "pass": true,
+        "detail": {
+          "status": "cancelled",
+          "cancelTxHash": "0x047bea18d6af45d201ef4c92fe0d8825f67b695b5c1ac36c8966710e9d1753d2"
+        }
+      },
+      {
+        "name": "paying a cancelled invoice is rejected in simulation",
+        "pass": true,
+        "detail": {
+          "error": "IsCancelled"
+        }
+      },
+      {
+        "name": "paying a cancelled invoice mined on chain reverts",
+        "pass": true,
+        "detail": {
+          "status": "reverted",
+          "block": "5332626"
+        }
+      },
+      {
+        "name": "network fee is labelled an estimate, not a maximum",
+        "pass": false,
+        "detail": {}
+      }
+    ]
+  },
+  "run2": {
+    "startedAt": "2026-12-10T03:21:20.623Z",
+    "finishedAt": "2026-12-10T03:22:37.969Z",
+    "checks": [
+      {
+        "name": "identity is labelled wallet-verified, not business-verified",
+        "pass": true,
+        "detail": {
+          "identity": {
+            "level": "wallet_verified",
+            "walletProof": "signature",
+            "businessVerifiedAt": null,
+            "businessName": null,
+            "note": "Your @name proves you control this wallet. It does not verify a real-world business; business review is not available yet."
+          }
+        }
+      },
+      {
+        "name": "send creates a draft, bound to the payer wallet, private by default",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "draft",
+          "expectedPayer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+          "detailsPublic": false
+        }
+      },
+      {
+        "name": "payer does not see the invoice while it is only a draft",
+        "pass": true
+      },
+      {
+        "name": "public link does not offer a draft for payment",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "draft"
+        }
+      },
+      {
+        "name": "restricted-create: server accepts the publishing report",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "publishing"
+        }
+      },
+      {
+        "name": "restricted-create: create mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332682"
+        }
+      },
+      {
+        "name": "restricted-create: invoice becomes issued only after the chain has the terms",
+        "pass": true,
+        "detail": {
+          "status": "issued",
+          "lastSyncError": null
+        }
+      },
+      {
+        "name": "on-chain terms bind the payer wallet (expectedPayer)",
+        "pass": true,
+        "detail": {
+          "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+          "expectedPayer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c"
+        }
+      },
+      {
+        "name": "anonymous public link hides memo, lines and parties",
+        "pass": true,
+        "detail": {
+          "redacted": true,
+          "restrictedTo": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c"
+        }
+      },
+      {
+        "name": "the bound payer, signed in, sees the full details",
+        "pass": true,
+        "detail": {
+          "redacted": false,
+          "viewer": {
+            "address": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+            "party": true
+          }
+        }
+      },
+      {
+        "name": "another signed-in wallet still gets the redacted view",
+        "pass": true
+      },
+      {
+        "name": "wrong wallet pay is rejected in simulation",
+        "pass": true,
+        "detail": {
+          "error": "UnexpectedPayer"
+        }
+      },
+      {
+        "name": "wrong wallet pay mined on chain reverts",
+        "pass": true,
+        "detail": {
+          "status": "reverted",
+          "block": "5332690"
+        }
+      },
+      {
+        "name": "right wallet pay mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332695"
+        }
+      },
+      {
+        "name": "payment confirmed after finality",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "body": "confirmed"
+        }
+      },
+      {
+        "name": "receipt attributes the actual payer from the Paid event",
+        "pass": true,
+        "detail": {
+          "status": "paid",
+          "paidBy": {
+            "address": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+            "handle": "lark_payer"
+          },
+          "txHash": "0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7"
+        }
+      },
+      {
+        "name": "cancel-create: server accepts the publishing report",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "publishing"
+        }
+      },
+      {
+        "name": "cancel-create: create mined with status success",
+        "pass": true,
+        "detail": {
+          "block": "5332704"
+        }
+      },
+      {
+        "name": "cancel-create: invoice becomes issued only after the chain has the terms",
+        "pass": true,
+        "detail": {
+          "status": "issued",
+          "lastSyncError": null
+        }
+      },
+      {
+        "name": "a published invoice cannot be cancelled DB-only (409 onchain_cancel_required)",
+        "pass": true,
+        "detail": {
+          "status": 409,
+          "code": "onchain_cancel_required"
+        }
+      },
+      {
+        "name": "server records the cancelling state",
+        "pass": true,
+        "detail": {
+          "status": 200,
+          "state": "cancelling"
+        }
+      },
+      {
+        "name": "invoice becomes cancelled from the final on-chain state",
+        "pass": true,
+        "detail": {
+          "status": "cancelled",
+          "cancelTxHash": "0xe5de46171ce05d9e375cbf9a8a49d9c66a5a90d62e469cc0062d0c4a0611dab9"
+        }
+      },
+      {
+        "name": "paying a cancelled invoice is rejected in simulation",
+        "pass": true,
+        "detail": {
+          "error": "IsCancelled"
+        }
+      },
+      {
+        "name": "paying a cancelled invoice mined on chain reverts",
+        "pass": true,
+        "detail": {
+          "status": "reverted",
+          "block": "5332721"
+        }
+      },
+      {
+        "name": "network fee is labelled an estimate, not a maximum",
+        "pass": true,
+        "detail": {
+          "label": "Estimated network fee, from typical gas use at the current gas price (+20% headroom). Not a guaranteed maximum: your wallet shows the final fee.",
+          "basis": "assumed"
+        }
+      }
+    ],
+    "txs": {
+      "restricted-create": "https://explorer-test.qday.info/tx/0x28f41b9c2f8078f58dcb14ce3ac4f4008b85cd1c9735ed68d489d60afaf1aa98",
+      "wrong-wallet-pay": "https://explorer-test.qday.info/tx/0x4deb2aee1d0ff999fed106c1ef36a039bb13956e75c43662ed22e028a903de29",
+      "restricted-pay-right-wallet": "https://explorer-test.qday.info/tx/0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7",
+      "cancel-create": "https://explorer-test.qday.info/tx/0x9e72ea72863d411679ae2b18a66da64821c7f32c1555fe59d932d9e440ea6781",
+      "cancel": "https://explorer-test.qday.info/tx/0xe5de46171ce05d9e375cbf9a8a49d9c66a5a90d62e469cc0062d0c4a0611dab9",
+      "cancelled-pay-approve": "https://explorer-test.qday.info/tx/0x4e0c76d9b0dcc8db2fae6459aece33052a2a493bfd5fb4dcdb04ebac88c975cb",
+      "pay-cancelled-invoice": "https://explorer-test.qday.info/tx/0x896b2b339f45975a2fd2abdeba4e85cad663206f2c7b900f409922414eac8c65"
+    },
+    "steps": [
+      {
+        "step": "ready",
+        "at": "2026-12-10T03:21:22.446Z",
+        "ready": null
+      },
+      {
+        "step": "signed-in",
+        "at": "2026-12-10T03:21:26.773Z",
+        "merchant": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+        "payer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+        "stranger": "0x28F5782af5571a0cD085A323E25755a1BdBa5514"
+      },
+      {
+        "step": "profiles",
+        "at": "2026-12-10T03:21:27.739Z",
+        "merchant": "lark_merchant",
+        "merchantIdentity": {
+          "level": "wallet_verified",
+          "walletProof": null,
+          "businessVerifiedAt": null,
+          "businessName": null,
+          "note": "Your @name proves you control this wallet. It does not verify a real-world business; business review is not available yet."
+        },
+        "payer": "lark_payer"
+      },
+      {
+        "step": "stranger already has a handle; claim-replay check skipped",
+        "at": "2026-12-10T03:21:28.239Z",
+        "handle": "lark_audit_9c7b"
+      },
+      {
+        "step": "checkout",
+        "at": "2026-12-10T03:21:29.758Z",
+        "address": "0x5dB54463FE248eb218F0909591974f065f45b656"
+      },
+      {
+        "step": "tx:restricted-create",
+        "at": "2026-12-10T03:21:32.475Z",
+        "hash": "0x28f41b9c2f8078f58dcb14ce3ac4f4008b85cd1c9735ed68d489d60afaf1aa98"
+      },
+      {
+        "step": "tx:wrong-wallet-pay",
+        "at": "2026-12-10T03:21:43.031Z",
+        "hash": "0x4deb2aee1d0ff999fed106c1ef36a039bb13956e75c43662ed22e028a903de29"
+      },
+      {
+        "step": "tx:restricted-pay-right-wallet",
+        "at": "2026-12-10T03:21:49.592Z",
+        "hash": "0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7"
+      },
+      {
+        "step": "payer-activity-sample",
+        "at": "2026-12-10T03:22:03.814Z",
+        "first": {
+          "id": "a7a1fc1e-6f9a-4a5f-b301-b62297f2a9d2:paid",
+          "kind": "payment_sent",
+          "at": "2026-12-10T03:22:02.651Z",
+          "invoice": {
+            "id": "a7a1fc1e-6f9a-4a5f-b301-b62297f2a9d2",
+            "number": "SL-261210-XNOA",
+            "status": "paid",
+            "displayStatus": "paid",
+            "amount": "10000",
+            "amountDisplay": "0.01",
+            "subtotal": "10000",
+            "discount": "0",
+            "taxBps": 0,
+            "memo": "Private audit memo",
+            "dueAt": "2027-01-09T03:21:28.995Z",
+            "createdAt": "2026-12-10T03:21:29.007Z",
+            "issuedAt": "2026-12-10T03:21:39.763Z",
+            "paidAt": "2026-12-10T03:22:02.651Z",
+            "txHash": "0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7",
+            "explorer": "https://explorer-test.qday.info/tx/0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7",
+            "from": {
+              "address": "0xB55C64Ee7081a7c7E54B5D3064bA3EaFFf56f110",
+              "handle": "lark_merchant"
+            },
+            "to": {
+              "address": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+              "handle": "lark_payer"
+            },
+            "paidBy": {
+              "address": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+              "handle": "lark_payer"
+            },
+            "restrictedTo": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+            "expectedPayer": "0x73C7A41B61e1149dc519E08CdeC20F20A64cAa6c",
+            "detailsPublic": false,
+            "publicPath": "/invoice/X6tQ8PgmsDgmDoYPoC3ZXQ",
+            "paymentId": "0x397951ae1ba473d3ce7461da6fba8ef7b12d0d1b3c0a4cf964f3317b36e2b29c",
+            "paymentRef": "0x4bd3ed737f1cd35006c58203b9c3db8494ca2c24884969e07712bfbe613e7897",
+            "termsHash": "0x0192f001c9a6a7e605d69e6206672f3064f82b039892699d6516912e280537cd",
+            "publishExpiry": "1807240888",
+            "publishTxHash": "0x28f41b9c2f8078f58dcb14ce3ac4f4008b85cd1c9735ed68d489d60afaf1aa98",
+            "cancelTxHash": null,
+            "pendingPayTxHash": null,
+            "lastSyncError": null,
+            "acceptedTokens": [
+              "tUSD8"
+            ],
+            "senderName": null
+          }
+        }
+      },
+      {
+        "step": "tx:cancel-create",
+        "at": "2026-12-10T03:22:05.419Z",
+        "hash": "0x9e72ea72863d411679ae2b18a66da64821c7f32c1555fe59d932d9e440ea6781"
+      },
+      {
+        "step": "tx:cancel",
+        "at": "2026-12-10T03:22:15.490Z",
+        "hash": "0xe5de46171ce05d9e375cbf9a8a49d9c66a5a90d62e469cc0062d0c4a0611dab9"
+      },
+      {
+        "step": "tx:cancelled-pay-approve",
+        "at": "2026-12-10T03:22:29.456Z",
+        "hash": "0x4e0c76d9b0dcc8db2fae6459aece33052a2a493bfd5fb4dcdb04ebac88c975cb"
+      },
+      {
+        "step": "tx:pay-cancelled-invoice",
+        "at": "2026-12-10T03:22:31.043Z",
+        "hash": "0x896b2b339f45975a2fd2abdeba4e85cad663206f2c7b900f409922414eac8c65"
+      },
+      {
+        "step": "payer allowance left after reverted pay",
+        "at": "2026-12-10T03:22:36.306Z",
+        "allowance": "10000"
+      }
+    ]
+  },
+  "notCovered": [
+    "Browser-driven UI of the new flows (payer card stuck/resume states, on-chain cancel button) - Built + unit/integration Tested, not driven live in a browser this run",
+    "Replacement/dropped transaction handling - Tested on anvil (revert/dropped recovery); a real replaced tx was not produced on testnet"
+  ]
+}

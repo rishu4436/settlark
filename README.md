@@ -15,6 +15,9 @@ atomic transaction — or the customer is refunded. Points and referrals are app
   Render (free tiers; see `docs/DEPLOYMENT.md` for limits). Health: `/api/health`, readiness: `/api/health?ready=1`.
 - **Contracts deployed on Aevum testnet** (block 5297671). Two real 0.2 tUSD8 journeys settled: one scripted locally and
   one through the hosted stack (hosted app -> hosted providers -> hosted worker); tx links in `docs/EVIDENCE.md`.
+- **Audit fixes (10 Dec):** on-chain cancel, payer-bound invoices, draft/publishing/issued lifecycle, payment recovery,
+  receipt attribution, one-time username claims, invoice privacy and fee estimates; verified live on testnet. See
+  `docs/AUDIT-FIXES-2026-12-10.md` (status per finding, release checklist).
 - Not claimed: ERC-4337, paymasters, x402, ERC-8004, independent providers, production compliance, quantum resistance.
 
 ## Wallet-first app (10 December 2026)

@@ -220,6 +220,27 @@ Browser smoke against production: 27 public routes plus 9 `/app/*` routes signed
 375px, including the paid invoice, and finds no horizontal scroll on any of them. The worker `/health` reports `ok:true`,
 chain 44005, at 07:40 IST. Render was not redeployed because the worker code is unchanged.
 
+## Audit fixes (10 December 2026), TESTNET_VERIFIED
+
+`apps/web/e2e/audit-verify.ts` against https://settlark.vercel.app (Vercel `dpl_EPFghHHBdWQgHEqeTNynareGdKdv`, commit
+`68b7451`), Checkout `0x5dB54463FE248eb218F0909591974f065f45b656`, 0.01 tUSD8 invoices. 25/25 checks in run 2 plus the
+username-claim checks in run 1; full record in `docs/evidence/audit-fixes-2026-12-10.json`.
+
+- Restricted invoice published with `expectedPayer` = @lark_payer:
+  [create](https://explorer-test.qday.info/tx/0x28f41b9c2f8078f58dcb14ce3ac4f4008b85cd1c9735ed68d489d60afaf1aa98).
+  Wrong wallet `0x28F5…5514`: simulation `UnexpectedPayer`, mined attempt
+  [reverted](https://explorer-test.qday.info/tx/0x4deb2aee1d0ff999fed106c1ef36a039bb13956e75c43662ed22e028a903de29).
+  Right wallet [paid](https://explorer-test.qday.info/tx/0x3bf64004b3ba3b50452253041a08b5efe0096b0f6f99716b8876f8a96c5a00b7);
+  receipt shows Paid by @lark_payer.
+- Cancel: API refused a DB cancel (409); [Checkout.cancel](https://explorer-test.qday.info/tx/0xe5de46171ce05d9e375cbf9a8a49d9c66a5a90d62e469cc0062d0c4a0611dab9);
+  status became cancelled from the chain; paying it: simulation `IsCancelled`, mined attempt
+  [reverted](https://explorer-test.qday.info/tx/0x896b2b339f45975a2fd2abdeba4e85cad663206f2c7b900f409922414eac8c65).
+- Privacy: the anonymous link and another signed-in wallet got the redacted view (no memo, items or parties); the bound
+  payer signed in got full details.
+- Username claim: server-issued, domain-bound message with nonce and expiry; first claim succeeded, replaying the same
+  signature returned 401 `replay`; the old format (400) and another domain (401) were rejected.
+- Fee estimate labelled "Not a guaranteed maximum".
+
 ## Not evidenced
 
 - No explorer source verification of the contracts.
