@@ -314,7 +314,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
       expiresAt: schema.agentPayQuotes.expiresAt,
       recipient: schema.agentPayQuotes.recipient,
     }).from(schema.agentPayQuotes).where(eq(schema.agentPayQuotes.credentialId, credential.id))
-      .orderBy(desc(schema.agentPayQuotes.createdAt)).limit(50);
+      .orderBy(desc(schema.agentPayQuotes.expiresAt)).limit(50);
     return respond({ quotes: rows.map((row) => ({ ...row, explorer: row.txHash ? explorerTx(config.chainId, row.txHash as Hex) : null })) });
   }
   if (request.method === "GET" && route === "services" && !id) {
