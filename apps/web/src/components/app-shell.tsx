@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, FileText, HandCoins, House, Link2, LogOut, Plus, Settings, ShieldCheck, Users, Wrench } from "lucide-react";
+import { Activity, FileText, House, Link2, LogOut, Plus, Settings, ShieldCheck, Users, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import { useDisconnect } from "wagmi";
 import { Wordmark } from "./logo";
@@ -80,9 +80,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="grid gap-2">
           <Link href="/app/invoices/new" className="btn btn-primary w-full">
             <Plus aria-hidden className="h-4 w-4" /> New invoice
-          </Link>
-          <Link href="/app/invoices/new?mode=link" className="btn btn-ghost w-full">
-            <HandCoins aria-hidden className="h-4 w-4" /> Request money
           </Link>
         </div>
         <nav aria-label="App" className="grid gap-1">

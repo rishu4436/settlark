@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowUpRight, HandCoins, Plus, Trash2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { erc20Abi, type Address } from "viem";
 import { useAccount, useBalance, useReadContract, useSignMessage } from "wagmi";
@@ -66,7 +66,6 @@ export function HomePage() {
         actions={
           <>
             <Link href="/app/invoices/new" className="btn btn-primary"><Plus aria-hidden className="h-4 w-4" /> New invoice</Link>
-            <Link href="/app/invoices/new?mode=link" className="btn btn-ghost"><HandCoins aria-hidden className="h-4 w-4" /> Request money</Link>
           </>
         }
       />
@@ -479,7 +478,7 @@ export function LinksPage() {
   const links = (sent.data?.invoices ?? []).filter((i) => i.to === null);
   return (
     <>
-      <PageHead title="Pay links" sub="Open requests anyone can pay from their wallet: tips, deposits, one-off sales." actions={<Link href="/app/invoices/new?mode=link" className="btn btn-primary"><HandCoins aria-hidden className="h-4 w-4" /> Request money</Link>} />
+      <PageHead title="Pay links" sub="Open requests anyone can pay from their wallet: tips, deposits, one-off sales." actions={<Link href="/app/invoices/new" className="btn btn-primary"><Plus aria-hidden className="h-4 w-4" /> New invoice</Link>} />
       {sent.isLoading ? <ListSkeleton /> : sent.isError ? <ErrorState message={errorText(sent.error)} onRetry={() => void sent.refetch()} /> : links.length === 0 ? (
         <EmptyState title="No pay links yet" body="Request money without knowing who will pay. Share the link anywhere." action={<Link href="/app/invoices/new?mode=link" className="btn btn-primary">Create a pay link</Link>} />
       ) : (
