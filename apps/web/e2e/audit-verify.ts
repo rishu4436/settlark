@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- verification script over untyped JSON API responses */
 /**
  * Live verification of the 10 Dec 2026 audit fixes on Aevum testnet (chain 44005), API + chain level.
  * Keys come from the caller's environment (LIVE_MERCHANT_KEY, LIVE_PAYER_KEY, LIVE_STRANGER_KEY) and are never printed.
