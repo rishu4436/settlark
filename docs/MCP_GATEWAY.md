@@ -2,6 +2,8 @@
 
 Hosted Streamable HTTP MCP for Agent Pay. Testnet only. Private bearer. The server never signs.
 
+Discovery includes the document-fingerprint service and Bitcoin market data from CoinGecko. Delivery results and receipts are associated with the original quote after the vault payment is verified. A failed external delivery can be retried through the original quote without another payment.
+
 ## Endpoint
 
 `POST https://settlark.vercel.app/api/mcp`

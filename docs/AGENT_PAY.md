@@ -6,7 +6,7 @@ Agent Pay is a separate opt-in rail for **direct** tUSD8 service payments. Human
 
 1. The human signs in, chooses a separate agent address, deposits tUSD8 into the vault and signs a capped grant for an explicit recipient. The agent address needs native testnet gas, not the owner's wallet or tUSD8 balance.
 2. The owner issues a short-lived agent API credential. The credential can request quotes and payment preparation, but cannot move money. The agent signs the exact prepared payment locally. The vault checks owner, signer, recipient, expiry, current policy epoch, replay reference and limits.
-3. The API verifies the exact transaction and single matching event at five successor blocks, then releases the deterministic service result and a receipt. The first configured service returns the SHA-256 fingerprint of submitted text. It is a SETTLARK-operated test service, not an independent seller or AI-generated output.
+3. The API verifies the exact transaction and single matching event at five successor blocks, then stores the service result and a receipt. The document service returns the SHA-256 fingerprint of submitted text. The Bitcoin market service returns a CoinGecko spot USD price, market cap, 24-hour volume, and 24-hour change. Both services are SETTLARK-operated integrations. A delivery failure after settlement remains associated with the original quote so the buyer can retry retrieval without paying again.
 4. The owner can freeze or revoke on-chain, or withdraw their unused balance. Dropping an API credential is not a substitute for revoking the contract grant. In-flight transactions can be mined before a freeze/revoke; the chain's ordering is authoritative.
 
 See [the buyer and MCP examples](../examples/AGENT-PAY.md). Do not paste signer material into a chat, an API request, a screenshot, the agent prompt or a shared shell log. Give a separate disposable agent only the scope and testnet gas it needs.
@@ -20,7 +20,7 @@ See [the buyer and MCP examples](../examples/AGENT-PAY.md). Do not paste signer 
 
 ## Run locally
 
-Use the pinned Node/pnpm workspace and the repository's Foundry setup. Apply additive migration `0006_agent_pay.sql` to an isolated PostgreSQL database using `pnpm db:migrate`. Deploy a local `MockUSD8` and `SettlarkAgentVault` with Foundry on Anvil 31337, then set:
+Use the pinned Node/pnpm workspace and the repository's Foundry setup. Apply additive migrations through `0007_agent_pay_delivery.sql` to an isolated PostgreSQL database using `pnpm db:migrate`. Deploy a local `MockUSD8` and `SettlarkAgentVault` with Foundry on Anvil 31337, then set:
 
 ```dotenv
 SETTLARK_ENV=development
