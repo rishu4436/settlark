@@ -64,6 +64,11 @@ event verifier · `packages/agent` planner + quote collection · `packages/chain
 schema + migrations · `apps/web` Next.js app + REST API · `apps/worker` indexer, executor, rewards · `apps/mcp` ·
 `packages/sdk` · `services/providers` demo providers.
 
+## Roadmap
+
+What is live on the Aevum testnet today, what comes next, and what a mainnet launch would need (targeted for February 2027, not
+a promise) is in [`ROADMAP.md`](ROADMAP.md).
+
 ## License
 
 MIT. See `LICENSE` and `NOTICE.md`.

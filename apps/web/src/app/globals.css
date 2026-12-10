@@ -1592,3 +1592,107 @@ body {
   from { transform: translateX(-50%); }
   to { transform: translateX(50%); }
 }
+
+/* ------------------------------------------------------------------ Marketing subpages (built on the landing `.land` theme) */
+.land .mk-hero { padding-bottom: 1rem; align-items: start; }
+.land .mk-hero-solo { grid-template-columns: 1fr; }
+.land .mk-hero h1 { font-size: clamp(2.3rem, 5vw, 3.7rem); max-width: 18ch; }
+.land .mk-hero h1 em { font-style: italic; color: #128a52; }
+.land .mk-hero-solo .land-lede { max-width: 40rem; }
+.mk-aside { display: grid; align-content: start; }
+
+.land .mk-section { align-items: start; padding-top: 4rem; }
+.land .mk-section h2 { font-size: clamp(1.7rem, 3vw, 2.35rem); }
+.land .mk-section .land-lede { font-size: 1rem; }
+.mk-body { display: grid; gap: 1.1rem; min-width: 0; }
+@media (min-width: 980px) {
+  .land .mk-section.mk-wide { grid-template-columns: 1fr; }
+}
+
+.land .mk-fact {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(190, 214, 200, 0.9);
+  box-shadow: 0 18px 40px rgba(18, 56, 40, 0.08);
+  border-radius: 1.4rem;
+  padding: 1.15rem 1.3rem 1.25rem;
+  max-width: 30rem;
+}
+.mk-fact header { display: flex; align-items: center; gap: 0.6rem; }
+.mk-fact dl { margin: 0.9rem 0 0; display: grid; gap: 0.1rem; }
+.mk-fact dl div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.mk-fact dt { color: var(--muted); }
+.mk-fact dd { margin: 0; font-weight: 600; text-align: right; }
+.mk-note { margin: 0.8rem 0 0; color: var(--muted); font-size: 0.78rem; }
+
+.mk-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.mk-cols-2 { grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+.mk-cols-3 { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.land .mk-cards li {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  padding: 1.2rem 1.25rem 1.3rem;
+  box-shadow: 0 10px 28px rgba(18, 56, 40, 0.05);
+}
+.mk-cards h3, .mk-steps h3 { margin: 0.55rem 0 0; font-size: 1.02rem; font-weight: 650; }
+.mk-cards p, .mk-steps p { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.92rem; line-height: 1.55; }
+.mk-cards em { display: block; margin-top: 0.7rem; color: #0f7a46; font-style: normal; font-weight: 650; font-size: 0.85rem; }
+.mk-icon { display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 0.7rem; background: #e7f6ee; color: #0f7a46; }
+.mk-icon svg { width: 1.1rem; height: 1.1rem; }
+
+.mk-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; counter-reset: none; }
+.land .mk-steps li {
+  display: grid; grid-template-columns: auto 1fr; gap: 0.9rem; align-items: start;
+  background: #fff; border: 1px solid var(--line); border-radius: 1.2rem; padding: 1.1rem 1.25rem;
+  box-shadow: 0 10px 28px rgba(18, 56, 40, 0.05);
+}
+.mk-steps li > span { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 999px; background: #e7f6ee; color: #0f7a46; font-weight: 700; font-size: 0.9rem; }
+.mk-steps h3 { margin-top: 0.1rem; }
+
+.mk-code {
+  margin: 0; overflow-x: auto; max-width: 100%;
+  background: var(--brand-obsidian); color: var(--brand-platinum);
+  border: 1px solid rgba(84, 232, 174, 0.25); border-radius: 1.1rem;
+  padding: 1rem 1.15rem; font-size: 0.82rem; line-height: 1.6;
+}
+.mk-code code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+.mk-inline code, .mk-cards code, .mk-steps code, .mk-faq code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: #e7f6ee; border-radius: 0.35rem; padding: 0.05rem 0.35rem; }
+
+.mk-table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 1.2rem; }
+.mk-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.mk-table th, .mk-table td { text-align: left; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); }
+.mk-table tr:last-child td { border-bottom: 0; }
+.mk-table th { color: var(--muted); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.mk-table .mk-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+
+.mk-faq { display: grid; gap: 0.7rem; }
+.land .mk-faq details { background: #fff; border: 1px solid var(--line); border-radius: 1.1rem; padding: 0.95rem 1.2rem; }
+.mk-faq summary { cursor: pointer; font-weight: 650; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+.mk-faq summary::-webkit-details-marker { display: none; }
+.mk-faq summary::after { content: "+"; color: #0f7a46; font-weight: 700; }
+.mk-faq details[open] summary::after { content: "–"; }
+.mk-faq p { margin: 0.6rem 0 0; color: var(--muted); line-height: 1.6; font-size: 0.95rem; }
+
+.land .mk-band-wrap { padding-top: 4rem; grid-template-columns: 1fr; }
+.mk-band {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1rem 1.25rem;
+  padding: 1.5rem; border-radius: 1.5rem;
+  background: linear-gradient(135deg, var(--brand-obsidian), var(--brand-forest));
+  color: var(--brand-platinum); border: 1px solid rgba(84, 232, 174, 0.25);
+}
+.mk-band-copy { display: grid; gap: 0.25rem; }
+.mk-band-copy strong { font-family: var(--font-brand), sans-serif; font-size: 1.3rem; }
+.mk-band-copy span { color: rgba(242, 255, 249, 0.75); font-size: 0.92rem; }
+.mk-band .btn { grid-column: 1 / -1; justify-self: start; background: var(--brand-mint); color: var(--brand-obsidian); }
+@media (min-width: 720px) {
+  .mk-band { grid-template-columns: auto 1fr auto; padding: 1.75rem 2rem; }
+  .mk-band .btn { grid-column: auto; }
+}
+.land .mk-note-line { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.land .mk-links { display: flex; flex-wrap: wrap; gap: 0.7rem; }
+.land .mk-links a { color: #0f7a46; font-weight: 650; text-decoration: none; }
+.land .mk-links a:hover { text-decoration: underline; }
+.land .mk-fact.mk-deploy { max-width: none; }
+.mk-deploy dd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; min-width: 0; }
+@media (max-width: 640px) { .mk-fact dl div { flex-direction: column; gap: 0.15rem; } .mk-fact dd { text-align: left; } }
