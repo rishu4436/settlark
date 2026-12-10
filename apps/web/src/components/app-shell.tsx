@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Clock, CreditCard, FileText, House, Link2, LogOut, Plus, Settings, ShieldCheck, Users, Wrench } from "lucide-react";
+import { Activity, Clock, CreditCard, FileText, Gift, House, Link2, LogOut, Plus, Settings, ShieldCheck, Users, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import { useDisconnect } from "wagmi";
 import { Wordmark } from "./logo";
@@ -11,6 +11,7 @@ import { ComingSoonBadge } from "./pay-later";
 import { Loader } from "./settlark-mark";
 import { ThemeToggle } from "./theme-toggle";
 import { Identicon } from "./identity";
+import { PointsChip } from "./rewards-page";
 import { api } from "@/lib/http";
 import { useMe } from "@/lib/queries";
 import { shortAddr, useProfile } from "@/lib/wallet-api";
@@ -24,6 +25,7 @@ export const APP_NAV = [
   { href: "/app/crypto-card", label: "Crypto card", icon: CreditCard, soon: true },
   { href: "/app/agent-pay", label: "Agent Pay", icon: ShieldCheck },
   { href: "/app/people", label: "People", icon: Users },
+  { href: "/app/rewards", label: "Rewards", icon: Gift },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -110,11 +112,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="min-w-0 pb-28 lg:pb-10">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 lg:hidden">
           <Wordmark href="/app" />
-          <Link href="/app/settings" aria-label="Account settings" className="flex items-center gap-2 text-sm no-underline text-ink">
-            <span className="max-w-[8rem] truncate">{profile.data?.handle ? `@${profile.data.handle}` : shortAddr(address)}</span>
-            {address ? <Identicon address={address} size={30} /> : null}
-          </Link>
+          <div className="flex items-center gap-2">
+            <PointsChip />
+            <Link href="/app/settings" aria-label="Account settings" className="flex items-center gap-2 text-sm no-underline text-ink">
+              <span className="hidden max-w-[7rem] truncate min-[420px]:inline">{profile.data?.handle ? `@${profile.data.handle}` : shortAddr(address)}</span>
+              {address ? <Identicon address={address} size={30} /> : null}
+            </Link>
+          </div>
         </header>
+        <div className="hidden items-center justify-end gap-3 border-b border-line px-6 py-2 lg:flex">
+          <PointsChip />
+        </div>
         <main id="content" className="mx-auto w-full max-w-page px-4 py-6 sm:px-6 lg:py-8">
           {children}
         </main>

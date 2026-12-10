@@ -161,7 +161,7 @@ export function InvoicesPage() {
   );
 }
 
-type DetailBody = { invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[]; me: string; viewer: "merchant" | "payer" | "billed" };
+type DetailBody = { invoice: WalletInvoice; lines: { description: string; quantity: string; unitPrice: string }[]; me: string; viewer: "merchant" | "payer" | "billed"; reward?: { mission: string; points: string; status: string } | null };
 
 export function InvoiceDetail({ id }: { id: string }) {
   const queryClient = useQueryClient();
@@ -256,6 +256,7 @@ export function InvoiceDetail({ id }: { id: string }) {
               from={inv.from}
               to={inv.to}
               paidBy={inv.paidBy}
+              reward={isMerchant ? data.reward ?? null : null}
             />
           ) : null}
           <InvoiceSlip

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { WhoTag } from "./identity";
 import { SettlarkMark } from "./settlark-mark";
 import type { Who } from "@/lib/wallet-api";
@@ -15,6 +16,7 @@ export function Receipt({
   paidBy = null,
   viewerAddress = null,
   perspective = "payer",
+  reward = null,
 }: {
   amountDisplay: string;
   txHash: string | null;
@@ -30,6 +32,8 @@ export function Receipt({
   viewerAddress?: string | null;
   /** payer: "Receipt" / "You paid". sender: "Payment received". */
   perspective?: "payer" | "sender";
+  /** Ledger row written for this payment, merchant view only. Never shown unless the ledger has it. */
+  reward?: { mission: string; points: string; status: string } | null;
 }) {
   const same = (a?: string | null, b?: string | null) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
   const viewerIsMerchant = same(viewerAddress, from?.address);
@@ -63,6 +67,13 @@ export function Receipt({
           {paidBy ? <WhoTag who={paidBy} size={22} /> : <span className="text-muted">Recorded from the Paid event</span>}
         </Row>
         {differs ? <p className="text-xs text-amber" data-testid="payer-differs">Paid by a different wallet than the one billed.</p> : null}
+        {reward ? (
+          <Row label="Points">
+            <Link href="/app/rewards" className="font-semibold text-emerald no-underline" data-testid="receipt-reward">
+              +{reward.points} SLP{reward.status === "pending" ? " (pending review)" : reward.status === "credited" ? "" : ` (${reward.status})`}
+            </Link>
+          </Row>
+        ) : null}
         <Row label="Network">Aevum testnet · chain 44005</Row>
         <Row label="Transaction">
           {txHash ? (

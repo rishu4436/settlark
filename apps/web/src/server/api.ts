@@ -9,16 +9,11 @@ import {
   verifyEvent,
   verifyReceiptContext,
   type Expectation,
-  decideAward,
   evaluateAttribution,
-  levelFor,
   parsePayrollCsv,
   parseTokenAmount,
   payrollTotal,
   referralCodeFromBytes,
-  reviewDecision,
-  RULE_VERSION,
-  type MissionKey,
   type OrderStatus,
 } from "@settlark/core";
 import {
@@ -42,6 +37,7 @@ import { databaseReady } from "./ready";
 import { assertOrigin, clearSession, readSession, requireCsrf, requireUser, writeSession } from "./session";
 import { orgFor } from "./authz";
 import { rateLimit } from "./rateLimit";
+import { creditMission, leaderboard, rewardsFor } from "./rewards";
 import { requireContract, termsHashOf } from "./onchain";
 
 const GENESIS = "00000000-0000-4000-8000-000000000001";
@@ -95,56 +91,6 @@ async function mePayload(userId: string) {
     : null;
   const [code] = await database.select().from(schema.referralCodes).where(eq(schema.referralCodes.userId, userId)).limit(1);
   return { user, wallets, organization, membership, referralCode: code?.code ?? null };
-}
-
-async function credit(input: {
-  userId: string;
-  mission: MissionKey;
-  eventKey: string;
-  seasonId: string;
-  weekKey?: string;
-  campaignPoints?: bigint;
-}) {
-  const database = db();
-  const prior = await database
-    .select()
-    .from(schema.pointsLedger)
-    .where(and(eq(schema.pointsLedger.userId, input.userId), eq(schema.pointsLedger.seasonId, input.seasonId)));
-  const credited = prior.filter((row) => row.status === "credited" || row.status === "pending");
-  const decision = decideAward({
-    mission: input.mission,
-    userId: input.userId,
-    eventKey: input.eventKey,
-    seasonId: input.seasonId,
-    weekKey: input.weekKey,
-    campaignPoints: input.campaignPoints,
-    alreadyAwardedMissions: credited.map((row) => row.mission as MissionKey),
-    awardsForMission: credited.filter((row) => row.mission === input.mission).length,
-    eventAlreadyUsedForPayment: credited.some(
-      (row) => row.eventKey === input.eventKey && ["first_received_payment", "first_checkout_sale", "first_payout"].includes(row.mission),
-    ),
-  });
-  if (!decision.ok) return decision;
-  const risk = reviewDecision({
-    sameOwnerPayment: false,
-    repeatedCounterpartyCount: 0,
-    referralsLastDay: 0,
-    accountsFromNetworkLastHour: 0,
-    loopDetected: false,
-  });
-  const status = risk.hold ? "pending" : "credited";
-  await database.insert(schema.pointsLedger).values({
-    userId: input.userId,
-    seasonId: input.seasonId,
-    mission: input.mission,
-    points: decision.points.toString(),
-    idempotencyKey: decision.idempotencyKey,
-    eventKey: input.eventKey,
-    ruleVersion: decision.ruleVersion,
-    status,
-    reason: risk.hold ? risk.reasons.join("; ") : "",
-  }).onConflictDoNothing();
-  return { ...decision, status };
 }
 
 export async function handleApi(request: Request, path: string[]): Promise<Response> {
@@ -262,7 +208,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
     const userId = outcome.userId;
     if (outcome.created) {
       await attachReferral(userId);
-      await credit({ userId, mission: "secure_wallet", eventKey: `wallet:${challenge.address}`, seasonId: GENESIS });
+      await creditMission({ userId, mission: "secure_wallet", eventKey: `wallet:${challenge.address}`, seasonId: GENESIS });
     }
     await writeSession(userId);
     return json(await mePayload(userId));
@@ -372,7 +318,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       termsHash,
       creatorAddress: merchant,
     }).where(and(eq(schema.invoices.id, invoice.id), eq(schema.invoices.status, "draft")));
-    await credit({ userId: session.userId, mission: "first_issued_invoice", eventKey: `invoice:${invoice.id}`, seasonId: GENESIS });
+    await creditMission({ userId: session.userId, mission: "first_issued_invoice", eventKey: `invoice:${invoice.id}`, seasonId: GENESIS });
     return json({
       paymentId,
       paymentRef,
@@ -417,7 +363,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       throw new HttpError("That code does not match the latest local mail-catcher message");
     }
     await db().update(schema.users).set({ emailVerifiedAt: new Date() }).where(eq(schema.users.id, user.id));
-    await credit({ userId: user.id, mission: "verified_account", eventKey: `email:${user.email}`, seasonId: GENESIS });
+    await creditMission({ userId: user.id, mission: "verified_account", eventKey: `email:${user.email}`, seasonId: GENESIS });
     return json({ verified: true, channel: "dev_outbox", delivered: false });
   }
 
@@ -712,15 +658,7 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
 
   if (method === "GET" && route === "rewards") {
     const session = await requireUser(request);
-    const rows = await db().select().from(schema.pointsLedger).where(eq(schema.pointsLedger.userId, session.userId)).orderBy(desc(schema.pointsLedger.createdAt));
-    const lifetime = rows.filter((row) => row.status === "credited").reduce((sum, row) => sum + BigInt(row.points), 0n);
-    return json({
-      ruleVersion: RULE_VERSION,
-      disclaimer: "SLP are non-transferable application points. They are not a token, prize, or yield.",
-      lifetime: lifetime.toString(),
-      level: levelFor(lifetime),
-      ledger: rows,
-    });
+    return json(await rewardsFor(session.userId));
   }
 
   if (method === "GET" && route === "referrals") {
@@ -760,18 +698,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "GET" && route === "leaderboard") {
-    const rows = await db()
-      .select({ alias: schema.users.alias, points: schema.pointsLedger.points, status: schema.pointsLedger.status, optIn: schema.users.leaderboardOptIn })
-      .from(schema.pointsLedger)
-      .innerJoin(schema.users, eq(schema.users.id, schema.pointsLedger.userId))
-      .where(eq(schema.pointsLedger.seasonId, GENESIS));
-    const totals = new Map<string, bigint>();
-    for (const row of rows) {
-      if (!row.optIn || !row.alias || row.status !== "credited") continue;
-      totals.set(row.alias, (totals.get(row.alias) ?? 0n) + BigInt(row.points));
-    }
-    const board = [...totals.entries()].sort((a, b) => (a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)).slice(0, 50);
-    return json({ board: board.map(([alias, points]) => ({ alias, points: points.toString() })), disclaimer: "Opt-in aliases only. Testnet points have no cash value." });
+    const { board } = await leaderboard();
+    return json({ board, disclaimer: "Opt-in aliases only. Testnet points have no cash value." });
   }
 
   if (method === "GET" && route === "notifications") {
@@ -875,7 +803,7 @@ async function attachReferral(userId: string) {
   });
   if (!decision.ok) return;
   await db().insert(schema.referralAttributions).values({ codeId: found.id, inviteeUserId: userId, status: "captured" }).onConflictDoNothing();
-  await credit({ userId, mission: "welcome_referred", eventKey: `ref:${found.id}`, seasonId: GENESIS });
+  await creditMission({ userId, mission: "welcome_referred", eventKey: `ref:${found.id}`, seasonId: GENESIS });
 }
 
-export { GENESIS, SANDBOX_SEASON, credit, orgFor, notify, addressOf, chainId };
+export { GENESIS, SANDBOX_SEASON, creditMission as credit, orgFor, notify, addressOf, chainId };

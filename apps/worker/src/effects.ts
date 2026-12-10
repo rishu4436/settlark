@@ -9,6 +9,7 @@ import type { StoredEvent, VerifiedLog } from "./verifyLog.js";
 import { verifyStoredLog } from "./verifyLog.js";
 import { contractAbi } from "./indexer.js";
 import { queueOrgWebhook } from "./webhooks.js";
+import { awardFirstIssuedInvoice } from "./rewards.js";
 
 async function mark(sql: Sql, id: string, patch: Record<string, string>): Promise<void> {
   await sql`update chain_events set payload = payload || ${sql.json(patch)} where id = ${id}`;
@@ -96,7 +97,9 @@ export async function applyVerified(sql: Sql, log: VerifiedLog, chain: { chainId
     const bound = (inv.expected_payer ?? "0x0000000000000000000000000000000000000000").toLowerCase();
     if (String(log.args.expectedPayer ?? "").toLowerCase() !== bound) problems.push("payer binding differs");
     if (problems.length) return { matched: false, orgId: inv.org_id, mismatch: problems };
-    await sql`update invoices set status = 'issued', issued_at = coalesce(issued_at, now()), last_sync_error = null where id = ${inv.id} and status in ('draft', 'publishing')`;
+    const issued = await sql<{ id: string }[]>`update invoices set status = 'issued', issued_at = coalesce(issued_at, now()), last_sync_error = null where id = ${inv.id} and status in ('draft', 'publishing') returning id`;
+    // Rewards must never block applying a verified chain event.
+    if (issued.length > 0) await awardFirstIssuedInvoice(sql, inv.id).catch(() => null);
     return { matched: true, orgId: inv.org_id };
   }
   if (log.eventName === "Cancelled") {
