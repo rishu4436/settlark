@@ -4,6 +4,7 @@ import { getAddress, isAddress, type Address } from "viem";
 import { ALLOWED_CHAIN_IDS, TUSD8_ADDRESS, erc20Abi, publicClientFor } from "@settlark/chain";
 import { assertWorkflowGraph } from "@settlark/core";
 import { getDb, schema } from "@settlark/db";
+import { AGENT_PAY_TOOLS, callAgentPayTool, isAgentPayTool } from "./agent-pay.js";
 import { rejectSigningFields, requireActor, requireReader } from "./auth.js";
 
 export type ToolSpec = {
@@ -21,6 +22,7 @@ const objectSchema = (properties: Record<string, unknown>, required: string[] = 
 });
 
 export const TOOLS: ToolSpec[] = [
+  ...AGENT_PAY_TOOLS,
   {
     name: "balances",
     description: "Read an ERC-20 balanceOf. Default token is tUSD8. Does not sign or send a transaction.",
@@ -99,6 +101,7 @@ export async function callTool(name: string, input: unknown): Promise<unknown> {
   if (!spec) throw new Error("Unknown tool");
   const args = argsOf(input);
   rejectSigningFields(args);
+  if (isAgentPayTool(name)) return callAgentPayTool(name, args);
   if (name === "balances") return balances(args);
   if (name === "invoices") return listInvoices(args);
   if (name === "orders") return listOrders(args);

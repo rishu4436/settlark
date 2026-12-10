@@ -12,6 +12,7 @@
     "@settlark/chain": "workspace:*",
     "@settlark/core": "workspace:*",
     "@settlark/db": "workspace:*",
+    "@settlark/sdk": "workspace:*",
     "drizzle-orm": "0.45.4",
     "viem": "2.58.10"
   },

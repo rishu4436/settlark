@@ -40,6 +40,10 @@ Routes: `/`, `/sign-in`, `/app`, `/app/invoices`, `/app/invoices/new` (`?mode=li
 `/app/activity`, `/app/links`, `/app/people`, `/app/settings`, `/invoice/[token]` (payer card + receipt), and the
 legacy tools at `/studio/*`. The evidence and tx hashes are in `docs/EVIDENCE.md`.
 
+## Agent Pay candidate
+
+See [Agent Pay](docs/AGENT_PAY.md) for the opt-in, testnet-only scoped vault, API and buyer tooling. This does not change the live invoice and Studio journeys.
+
 ## Quick start (local)
 
 ```bash
