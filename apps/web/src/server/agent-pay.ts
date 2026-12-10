@@ -10,8 +10,26 @@ import { rateLimit } from "./rateLimit";
 import { requireCsrf, requireUser } from "./session";
 import { sessionWallet } from "./wallet";
 
-const SERVICE = "document-hash";
+const DOCUMENT = "document-hash";
+const BITCOIN = "bitcoin-market";
 const AMOUNT = 10_000n; // 0.01 tUSD8; fixed by SETTLARK, never by the agent.
+
+const CATALOG = [
+  {
+    id: DOCUMENT,
+    name: "Document fingerprint",
+    description: "Returns a SHA-256 fingerprint of the supplied text after canonical payment confirmation.",
+    amount: AMOUNT,
+    category: "utility",
+  },
+  {
+    id: BITCOIN,
+    name: "Bitcoin market intelligence",
+    description: "CoinGecko spot USD price, market cap, 24h volume and 24h change for bitcoin. Not investment advice. Paid after vault confirmation.",
+    amount: AMOUNT,
+    category: "market-intelligence",
+  },
+] as const;
 const TTL = 5 * 60 * 1_000;
 const MAX_BODY_BYTES = 32_768; // Supports JSON escaping of up to 4096 input UTF-8 bytes.
 const CREDENTIAL_TTL = 24 * 60 * 60 * 1_000;
@@ -78,6 +96,10 @@ async function bodyFrom(request: Request): Promise<Record<string, unknown>> {
   } finally { reader.releaseLock(); }
 }
 
+export async function requireAgentPayBearer(request: Request): Promise<Credential> {
+  return bearer(request, publicConfig().chainId);
+}
+
 async function bearer(request: Request, chainId: number): Promise<Credential> {
   await rateLimit(request, "public.read");
   const provided = request.headers.get("authorization");
@@ -99,7 +121,7 @@ function view(row: Quote) {
     status: row.verifiedAt ? "verified" : row.txHash ? "confirming" : row.expiresAt.getTime() <= Date.now() ? "expired" : row.epoch !== null ? "prepared" : "quoted",
   };
 }
-function receipt(row: Quote) {
+function receipt(row: Quote, result?: unknown) {
   if (!row.verifiedAt || !row.txHash || !row.blockHash || !row.blockNumber) return view(row);
   return {
     ...view(row),
@@ -109,7 +131,35 @@ function receipt(row: Quote) {
       txHash: row.txHash, blockNumber: row.blockNumber, blockHash: row.blockHash, verifiedAt: row.verifiedAt.toISOString(),
       explorer: explorerTx(row.chainId, row.txHash as Hex),
     },
-    result: { algorithm: "SHA-256", digest: row.inputHash },
+    result: result ?? { algorithm: "SHA-256", digest: row.inputHash },
+    rail: "vault_direct",
+    protocol: "SETTLARK Agent Vault pay()",
+  };
+}
+
+async function deliver(row: Quote): Promise<unknown> {
+  if (row.serviceId === DOCUMENT) return { algorithm: "SHA-256", digest: row.inputHash };
+  if (row.serviceId !== BITCOIN) throw new HttpError("Unknown service", 404, "service");
+  const response = await fetch(
+    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true&include_24hr_change=true&include_last_updated_at=true",
+    { signal: AbortSignal.timeout(8_000), headers: { accept: "application/json" } },
+  );
+  if (!response.ok) throw new HttpError("Market provider is unavailable after payment. Delivery failed; this quote is not billed again.", 502, "delivery_failed");
+  const body = (await response.json()) as { bitcoin?: { usd?: number; usd_market_cap?: number; usd_24h_vol?: number; usd_24h_change?: number; last_updated_at?: number } };
+  const bitcoin = body.bitcoin;
+  if (typeof bitcoin?.usd !== "number") throw new HttpError("Market provider returned no bitcoin price", 502, "delivery_failed");
+  return {
+    provider: "CoinGecko",
+    attribution: "https://www.coingecko.com/en/api",
+    coinId: "bitcoin",
+    vsCurrency: "usd",
+    usd: bitcoin.usd,
+    usdMarketCap: bitcoin.usd_market_cap ?? null,
+    usd24hVol: bitcoin.usd_24h_vol ?? null,
+    usd24hChange: bitcoin.usd_24h_change ?? null,
+    lastUpdatedAt: bitcoin.last_updated_at ?? null,
+    fetchedAt: new Date().toISOString(),
+    disclaimer: "Market data is not investment advice. SETTLARK does not guarantee a refund if delivery fails after a confirmed vault payment.",
   };
 }
 function txFor(row: Quote) {
@@ -185,7 +235,7 @@ async function prepare(row: Quote, config: ReturnType<typeof activeConfig>) {
 async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeConfig>) {
   if (row.verifiedAt) {
     if (row.txHash !== hash) throw new HttpError("This quote is already settled", 409, "state");
-    return respond(receipt(row));
+    return respond(receipt(row, await deliver(row)));
   }
   const expected = txFor(row);
   const { client, block } = await chainClient(config);
@@ -217,7 +267,7 @@ async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeCo
   }).where(and(eq(schema.agentPayQuotes.id, row.id), isNull(schema.agentPayQuotes.verifiedAt))).returning();
   const confirmed = settled ?? await lookup(row.id, row.credentialId);
   if (confirmed.txHash !== hash || !confirmed.verifiedAt) throw new HttpError("This quote is already settled", 409, "state");
-  return respond(receipt(confirmed));
+  return respond(receipt(confirmed, await deliver(confirmed)));
 }
 
 export async function handleAgentPay(request: Request, path: string[]): Promise<Response> {
@@ -226,7 +276,20 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
   if (request.method === "GET" && route === "config" && !id) return respond(publicConfig());
   if (request.method === "GET" && route === "services" && !id) {
     const config = publicConfig();
-    return respond({ services: config.enabled ? [{ id: SERVICE, name: "Document fingerprint", description: "Returns a SHA-256 fingerprint of the supplied text after canonical payment confirmation.", amount: AMOUNT.toString(), recipient: address(process.env.AGENT_PAY_SELLER_ADDRESS) }] : [] });
+    return respond({
+      services: config.enabled
+        ? CATALOG.map((service) => ({
+            id: service.id,
+            name: service.name,
+            description: service.description,
+            amount: service.amount.toString(),
+            recipient: address(process.env.AGENT_PAY_SELLER_ADDRESS),
+            category: service.category,
+            rail: "vault_direct",
+            maxDisplayTusd8: "0.01",
+          }))
+        : [],
+    });
   }
 
   if (route === "credentials") {
@@ -280,7 +343,10 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
 
   if (request.method === "GET" && route === "receipt" && id && UUID.test(id)) {
     const config = publicConfig();
-    if (request.headers.has("authorization")) return respond(receipt(await lookup(id, (await bearer(request, config.chainId)).id)));
+    if (request.headers.has("authorization")) {
+      const row = await lookup(id, (await bearer(request, config.chainId)).id);
+      return respond(receipt(row, row.verifiedAt ? await deliver(row) : undefined));
+    }
     const session = await requireUser(request);
     const owner = await sessionWallet(session.userId);
     const [row] = await db().select({ quote: schema.agentPayQuotes }).from(schema.agentPayQuotes)
@@ -288,7 +354,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
       .where(and(eq(schema.agentPayQuotes.id, id), eq(schema.agentPayQuotes.owner, owner), eq(schema.agentPayQuotes.chainId, config.chainId),
         eq(schema.agentPayCredentials.userId, session.userId))).limit(1);
     if (!row) throw new HttpError("Unknown quote", 404, "quote");
-    return respond(receipt(row.quote));
+    return respond(receipt(row.quote, row.quote.verifiedAt ? await deliver(row.quote) : undefined));
   }
 
   if (request.method !== "POST" || id || !["quote", "prepare", "verify"].includes(route ?? "")) throw new HttpError("Unknown Agent Pay route", 404, "not_found");
@@ -298,10 +364,18 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
   const body = await bodyFrom(request);
   if (route === "quote") {
     const serviceId = textField(body, "serviceId", 40);
-    if (serviceId !== SERVICE) throw new HttpError("Unknown service", 404, "service");
+    const listed = CATALOG.find((service) => service.id === serviceId);
+    if (!listed) throw new HttpError("Unknown service", 404, "service");
     // Exact UTF-8 text bytes are hashed; no URLs are fetched or accepted as service endpoints.
     const input = body.input;
     if (typeof input !== "string" || !input.trim() || Buffer.byteLength(input) > 4_096) throw new HttpError("Nonempty input up to 4096 UTF-8 bytes is required", 400, "input");
+    if (serviceId === BITCOIN) {
+      let parsed: { coinId?: string; vsCurrency?: string };
+      try { parsed = JSON.parse(input) as { coinId?: string; vsCurrency?: string }; } catch { throw new HttpError("bitcoin-market input must be JSON {coinId,vsCurrency}", 400, "input"); }
+      if (parsed.coinId !== "bitcoin" || parsed.vsCurrency !== "usd") {
+        throw new HttpError("Only coinId bitcoin and vsCurrency usd are sold", 400, "input");
+      }
+    }
     const key = textField(body, "idempotencyKey", 80);
     if (!/^[\w-]{8,80}$/.test(key)) throw new HttpError("Use an 8–80 character idempotency key", 400, "idempotency");
     const inputHash = sha256(input);

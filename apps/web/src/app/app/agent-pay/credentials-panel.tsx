@@ -63,6 +63,7 @@ export function CredentialsPanel({ owner }: { owner: Address }) {
   return <section className="card grid gap-4 p-5" aria-label="Agent API credentials">
     <h2 className="font-display text-xl">Agent API credentials</h2>
     <p className="text-sm text-muted">A short-lived credential lets the matching agent use the preparation API. It does not sign payments or change on-chain limits. To stop direct payments, separately revoke the on-chain policy or freeze the vault.</p>
+    <p className="text-sm text-muted">Hosted MCP (private bearer, never signs): <code className="break-all font-mono text-xs">https://settlark.vercel.app/api/mcp</code> · <a className="underline underline-offset-4" href="/developers/mcp">Setup</a></p>
     <a className="text-sm underline underline-offset-4" href="https://github.com/rishu4436/settlark/blob/main/examples/AGENT-PAY.md" target="_blank" rel="noreferrer">Agent script example ↗</a>
     <form onSubmit={issue} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
       <label className="grid min-w-0 gap-1 text-sm">Agent signing address

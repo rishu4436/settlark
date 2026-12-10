@@ -13,7 +13,7 @@ const inputSchema = (allowed: Record<string, number>) => ({
 });
 
 const operations = {
-  agent_pay_discover: { name: "List fixed Agent Pay services. Discovery is read-only, never spends.", readOnly: true, args: {} },
+  agent_pay_discover: { name: "List fixed Agent Pay services including bitcoin-market intelligence. Discovery is read-only, never spends.", readOnly: true, args: {} },
   agent_pay_budget: { name: "Read the configured agent wallet’s on-chain budget for the configured service. A balance is not permission to spend.", readOnly: true, args: {} },
   agent_pay_quote: { name: "Create or recover an idempotent fixed-service quote for the mapped agent. No wallet signature or payment.", readOnly: false, args: { serviceId: 40, input: 4096, idempotencyKey: 80 } },
   agent_pay_prepare: { name: "Prepare the canonical vault transaction for the mapped quote. Return it unsigned; no wallet key, signature or broadcast accepted.", readOnly: false, args: { quoteId: 36 } },
