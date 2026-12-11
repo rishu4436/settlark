@@ -69,6 +69,8 @@ Free-tier limitations:
 
 ## Order of operations
 
+For the post-hackathon branch, see the [migration, incident and rollback runbook](hardening/OPERATIONS.md). Review Studio orders with an unresolved settlement submission before rolling out the new reservation accounting.
+
 1. **Contracts** (dedicated funded *test* deployer, key only in your shell/secret store):
    ```bash
    pnpm contracts:bootstrap && pnpm contracts:build && pnpm contracts

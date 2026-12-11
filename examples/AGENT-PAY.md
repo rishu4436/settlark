@@ -10,3 +10,13 @@ This CLI is separate from the MCP process. It discovers the configured document-
 6. If the CLI prints `broadcast` but exits before verification, save its quote ID and hash. Set `AGENT_PAY_QUOTE_ID` and `AGENT_PAY_TX_HASH` and run `verify`. Do not send another payment to retry confirmation.
 
 The MCP process does not need or accept an agent wallet key. Its Agent Pay tools reuse the same API client and require the existing MCP user/org binding plus an independently configured `SETTLARK_API_URL`, `SETTLARK_AGENT_PAY_API_KEY` and `SETTLARK_AGENT_PAY_ORG_ID` equal to the mapped MCP organization. Run MCP against the same SETTLARK database as the API so it can confirm that the non-revoked credential belongs to the mapped user. They discover services, read budget, request quotes, prepare unsigned calls, verify externally submitted hashes, and retrieve receipts. None signs or broadcasts.
+
+## Separately reviewed signer intent
+
+For the restricted signer example, prepare a quote and have the owner review it against the original request and vault policy. Store the approved intent in a private local JSON file controlled by the operator. Keep the intent file and signer command out of automated agent write access.
+
+The JSON fields are `apiOrigin`, `rpc`, `chainId`, `vaultCodeHash`, `token`, `vault`, `owner`, `agent`, `recipient`, `serviceId`, `quoteId`, `idempotencyKey`, `inputHash`, `paymentRef`, `epoch`, `expiresAt`, `amount`, `maximumAmount`, `maxGas`, and `maxFeeWei`. Use the SHA-256 hex digest of the original input for `inputHash`, and the Keccak-256 hash of the independently verified deployed vault runtime for `vaultCodeHash`. Use base-unit strings for amounts, integer strings for gas and fee caps, and an ISO timestamp for the quote expiry. Each intent permits one quote.
+
+Set `AGENT_PAY_INTENT_FILE` to that file, `AGENT_PAY_AGENT_KEY_FILE` to an operator-only test agent key file, and `SETTLARK_AGENT_PAY_API_KEY` in the local environment or secret manager. Enable `AGENT_PAY_ALLOW_AEVUM=true` only for approval to send on Aevum testnet. Run `pnpm --filter @settlark/mcp exec node --import tsx ../../examples/agent-pay-sign.mjs`.
+
+The signer reserves the reference in its local `.settlark/agent-pay` journal and syncs the computed transaction hash before sending. Keep the journal intact during recovery. Use the original quote and the candidate hash to check confirmation. An empty journal entry means signing stopped before a hash was recorded. Confirm chain state and the original local attempt before clearing a reservation manually. If payment is confirmed and delivery is pending or failed, retry delivery on that quote.

@@ -66,6 +66,8 @@ schema + migrations · `apps/web` Next.js app + REST API · `apps/worker` indexe
 
 ## Roadmap
 
+The [controlled testnet pilot plan](docs/PILOT_PLAN.md) defines onboarding, success measures, and release gates. See the [hardening report](docs/hardening/REPORT.md) for branch verification and remaining work.
+
 What is live on the Aevum testnet today, what comes next, and what a mainnet launch would need (targeted for February 2027, not
 a promise) is in [`ROADMAP.md`](ROADMAP.md).
 

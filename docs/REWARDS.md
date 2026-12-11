@@ -15,6 +15,8 @@ The web seed, which the worker also inserts if missing, is:
 
 Chain id 44005 with an order ledger other than `sandbox` uses the aevum season. Any other chain, or an order with `ledger = sandbox`, uses the sandbox season. The insert selects the season with `ledger` equal to that choice and rejects a sandbox write into the aevum season.
 
+The first invoice mission is recorded after on-chain publication is verified. Signed-in web and worker award paths serialize awards per account. Lifetime levels include credited points from both ledgers. The public leaderboard includes only credited Genesis points and opted-in aliases. `GET /api/v1/rewards` and `GET /api/v1/leaderboard` accept `limit` and `offset`. Private history responses provide `nextLedgerOffset` when another page is available.
+
 ## When a job is enqueued
 
 The indexer enqueues one `reward` job after a `Paid` or `OrderSettled` log has 5 confirmations and the receipt still contains it. The job calls `decideAward`, `RULE_VERSION`, and `reviewDecision` from `@settlark/core`.

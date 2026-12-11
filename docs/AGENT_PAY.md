@@ -20,7 +20,7 @@ See [the buyer and MCP examples](../examples/AGENT-PAY.md). Do not paste signer 
 
 ## Run locally
 
-Use the pinned Node/pnpm workspace and the repository's Foundry setup. Apply additive migrations through `0007_agent_pay_delivery.sql` to an isolated PostgreSQL database using `pnpm db:migrate`. Deploy a local `MockUSD8` and `SettlarkAgentVault` with Foundry on Anvil 31337, then set:
+Use the pinned Node/pnpm workspace and the repository's Foundry setup. Apply the current additive migrations to an isolated PostgreSQL database using `pnpm db:migrate`. Deploy a local `MockUSD8` and `SettlarkAgentVault` with Foundry on Anvil 31337, then set:
 
 ```dotenv
 SETTLARK_ENV=development
