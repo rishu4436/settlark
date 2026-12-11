@@ -5,6 +5,8 @@ out/
 coverage/
 playwright-report/
 test-results/
+/demo-video/
+/docs/settlark-mark-animation.mp4
 *.log
 .env
 .env.local
