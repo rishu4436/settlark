@@ -15,14 +15,39 @@ export function json(body: unknown, status = 200, headers?: HeadersInit): Respon
   return Response.json(body, { status, headers });
 }
 
-export async function readJson(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (!text) return {};
+export async function readBoundedText(source: Request | Response, limit: number): Promise<string> {
+  const large = () => new HttpError("Body exceeds size limit", 413, "size");
+  if (Number(source.headers.get("content-length")) > limit) throw large();
+  const reader = source.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let text = "";
   try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) return text + decoder.decode();
+      size += part.value.byteLength;
+      if (size > limit) throw large();
+      text += decoder.decode(part.value, { stream: true });
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function readJson(request: Request, { limit = 256 * 1024, allowEmpty = true } = {}): Promise<Record<string, unknown>> {
+  try {
+    const text = await readBoundedText(request, limit);
+    if (!text && allowEmpty) return {};
     const value = JSON.parse(text) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("JSON object required");
     return value as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError("Invalid JSON", 400, "invalid_json");
   }
 }

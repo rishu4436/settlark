@@ -76,8 +76,9 @@ describe("Agent Pay route contracts", () => {
       amount: "10000", expiresAt: new Date(Date.now() + 20_000), epoch: "2", inputHash: "fixture digest not yet delivered",
       verifiedAt: null, txHash: null, blockNumber: null, blockHash: null,
     };
-    const rows = vi.fn().mockResolvedValueOnce([credential]).mockResolvedValueOnce([pending]);
-    vi.mocked(getDb).mockReturnValue({ select: () => ({ from: () => ({ where: () => ({ limit: rows }) }) }) } as unknown as ReturnType<typeof getDb>);
+    const rows = vi.fn().mockResolvedValueOnce([credential]).mockResolvedValueOnce([{ quote: pending }]);
+    const where = () => ({ limit: rows });
+    vi.mocked(getDb).mockReturnValue({ select: () => ({ from: () => ({ where, innerJoin: () => ({ where }) }) }) } as unknown as ReturnType<typeof getDb>);
     const r = await handleAgentPay(new Request(`${url}/receipt/${QUOTE_ID}`, {
       headers: { authorization: `Bearer sl_agent_${"a".repeat(43)}` },
     }), ["receipt", QUOTE_ID]);

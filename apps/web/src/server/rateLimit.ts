@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { sql } from "drizzle-orm";
 import { getDb } from "@settlark/db";
 import { HttpError } from "./http";
@@ -5,12 +6,13 @@ import { sha256 } from "./crypto";
 
 /**
  * Persistent fixed-window limiter backed by Postgres (one atomic upsert per check), so limits hold across
- * serverless instances. The client key is the first X-Forwarded-For hop, which is only trustworthy behind a proxy
- * that overwrites it (e.g. Vercel); keys are hashed before storage.
+ * serverless instances. Vercel overwrites its ingress IP header. Self-hosted deployments use a shared
+ * anonymous bucket unless the caller has a validated subject. Keys are hashed before storage.
  */
 export function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip") || "unknown";
+  if (process.env.VERCEL !== "1") return "unknown";
+  const ip = request.headers.get("x-vercel-forwarded-for")?.trim();
+  return ip && isIP(ip) ? ip : "unknown";
 }
 
 export const LIMITS = {

@@ -4,7 +4,9 @@ import { getDb, schema } from "@settlark/db";
 import { AEVUM_CHAIN_ID, TUSD8_ADDRESS, TUSD8_DECIMALS, FINALITY_BLOCKS, agentVaultAbi, erc20Abi, explorerTx, publicClientFor } from "@settlark/chain";
 import { decodeEventLog, encodeFunctionData, getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { randomToken, sha256 } from "./crypto";
-import { HttpError, json, textField } from "./http";
+import { HttpError, json, readBoundedText, readJson, textField } from "./http";
+import { deliveryState, persistDelivery } from "./agent-pay-delivery";
+import { recordCandidateHash } from "./agent-pay-confirmation";
 import { chainConfig } from "./onchain";
 import { rateLimit } from "./rateLimit";
 import { requireCsrf, requireUser } from "./session";
@@ -70,30 +72,9 @@ function activeConfig() {
 }
 
 async function bodyFrom(request: Request): Promise<Record<string, unknown>> {
-  const length = request.headers.get("content-length");
   const type = request.headers.get("content-type")?.split(";")[0]?.trim();
   if (type !== "application/json") throw new HttpError("JSON request body required", 415, "content_type");
-  if (length && Number(length) > MAX_BODY_BYTES) throw new HttpError("Request body exceeds limit", 413, "size");
-  const reader = request.body?.getReader();
-  if (!reader) throw new HttpError("JSON request body required", 400, "invalid_json");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      size += part.value.length;
-      if (size > MAX_BODY_BYTES) { void reader.cancel().catch(() => undefined); throw new HttpError("Request body exceeds limit", 413, "size"); }
-      chunks.push(part.value);
-    }
-    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-    const value = JSON.parse(decoded) as unknown;
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected object");
-    return value as Record<string, unknown>;
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError("Invalid JSON", 400, "invalid_json");
-  } finally { reader.releaseLock(); }
+  return readJson(request, { limit: MAX_BODY_BYTES, allowEmpty: false });
 }
 
 export async function requireAgentPayBearer(request: Request): Promise<Credential> {
@@ -118,11 +99,13 @@ function view(row: Quote) {
   return {
     quoteId: row.id, serviceId: row.serviceId, chainId: row.chainId, token: row.token, vault: row.vault,
     owner: row.owner, agent: row.agent, recipient: row.recipient, amount: row.amount, expiresAt: row.expiresAt.toISOString(),
-    status: row.verifiedAt ? "verified" : row.txHash ? "confirming" : row.expiresAt.getTime() <= Date.now() ? "expired" : row.epoch !== null ? "prepared" : "quoted",
+    status: row.verifiedAt ? "verified" : row.candidateTxHash ? "confirming" : row.expiresAt.getTime() <= Date.now() ? "expired" : row.epoch !== null ? "prepared" : "quoted",
+    candidateTxHash: row.verifiedAt ? null : row.candidateTxHash ?? null,
   };
 }
-function receipt(row: Quote, result?: unknown) {
+function receipt(row: Quote) {
   if (!row.verifiedAt || !row.txHash || !row.blockHash || !row.blockNumber) return view(row);
+  const state = deliveryState(row);
   return {
     ...view(row),
     receipt: {
@@ -131,32 +114,19 @@ function receipt(row: Quote, result?: unknown) {
       txHash: row.txHash, blockNumber: row.blockNumber, blockHash: row.blockHash, verifiedAt: row.verifiedAt.toISOString(),
       explorer: explorerTx(row.chainId, row.txHash as Hex),
     },
-    result: result ?? { algorithm: "SHA-256", digest: row.inputHash },
+    result: row.resultJson ?? null,
     resultHash: row.resultHash ?? null,
+    resultHashVersion: row.resultHashVersion ?? (row.resultHash ? "legacy-json-stringify" : null),
     deliveredAt: row.deliveredAt ? row.deliveredAt.toISOString() : null,
+    delivery: {
+      state, attempts: row.deliveryAttempts, error: row.deliveryError,
+      retryAfter: row.deliveryAvailableAt?.toISOString() ?? null,
+      retryPath: state === "pending" || state === "retryable_failed" || state === "delivering"
+        ? "/api/v1/agent-pay/delivery/" + row.id : null,
+    },
     rail: "vault_direct",
     protocol: "SETTLARK Agent Vault pay()",
   };
-}
-
-async function persistDelivery(row: Quote): Promise<unknown> {
-  if (row.resultJson) return row.resultJson;
-  if (!row.verifiedAt) return undefined;
-  try {
-    const result = await deliver(row);
-    const resultHash = sha256(JSON.stringify(result));
-    await db().update(schema.agentPayQuotes).set({
-      resultJson: result,
-      resultHash,
-      deliveredAt: new Date(),
-      deliveryError: null,
-    }).where(eq(schema.agentPayQuotes.id, row.id));
-    return result;
-  } catch (error) {
-    const message = error instanceof HttpError ? error.message : "delivery_failed";
-    await db().update(schema.agentPayQuotes).set({ deliveryError: message }).where(eq(schema.agentPayQuotes.id, row.id));
-    throw error instanceof HttpError ? error : new HttpError(message, 502, "delivery_failed");
-  }
 }
 
 async function deliver(row: Quote): Promise<unknown> {
@@ -164,12 +134,24 @@ async function deliver(row: Quote): Promise<unknown> {
   if (row.serviceId !== BITCOIN) throw new HttpError("Unknown service", 404, "service");
   const response = await fetch(
     "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true&include_24hr_change=true&include_last_updated_at=true",
-    { signal: AbortSignal.timeout(8_000), headers: { accept: "application/json" } },
+    { signal: AbortSignal.timeout(8_000), redirect: "error", headers: { accept: "application/json" } },
   );
   if (!response.ok) throw new HttpError("Market provider is unavailable after payment. Delivery failed; this quote is not billed again.", 502, "delivery_failed");
-  const body = (await response.json()) as { bitcoin?: { usd?: number; usd_market_cap?: number; usd_24h_vol?: number; usd_24h_change?: number; last_updated_at?: number } };
-  const bitcoin = body.bitcoin;
-  if (typeof bitcoin?.usd !== "number") throw new HttpError("Market provider returned no bitcoin price", 502, "delivery_failed");
+  const body = JSON.parse(await readBoundedText(response, 16 * 1024)) as { bitcoin?: Record<string, unknown> } | null;
+  const bitcoin = body?.bitcoin;
+  const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+  const nonnegative = (value: unknown): value is number => finite(value) && value >= 0;
+  if (!bitcoin || !nonnegative(bitcoin.usd) || bitcoin.usd === 0 ||
+      (bitcoin.usd_market_cap != null && !nonnegative(bitcoin.usd_market_cap)) ||
+      (bitcoin.usd_24h_vol != null && !nonnegative(bitcoin.usd_24h_vol)) ||
+      (bitcoin.usd_24h_change != null && !finite(bitcoin.usd_24h_change))) {
+    throw new HttpError("Market provider returned invalid data", 502, "delivery_failed");
+  }
+  const fetchedAt = new Date();
+  const updated = bitcoin.last_updated_at;
+  if (updated != null && (!nonnegative(updated) || !Number.isSafeInteger(updated) || updated > fetchedAt.getTime() / 1000 + 60)) {
+    throw new HttpError("Market provider returned an invalid timestamp", 502, "delivery_failed");
+  }
   return {
     provider: "CoinGecko",
     attribution: "https://www.coingecko.com/en/api",
@@ -179,8 +161,9 @@ async function deliver(row: Quote): Promise<unknown> {
     usdMarketCap: bitcoin.usd_market_cap ?? null,
     usd24hVol: bitcoin.usd_24h_vol ?? null,
     usd24hChange: bitcoin.usd_24h_change ?? null,
-    lastUpdatedAt: bitcoin.last_updated_at ?? null,
-    fetchedAt: new Date().toISOString(),
+    lastUpdatedAt: updated ?? null,
+    fetchedAt: fetchedAt.toISOString(),
+    freshness: updated == null ? "unknown" : fetchedAt.getTime() - updated * 1000 > 300_000 ? "stale" : "recent",
     disclaimer: "Market data is not investment advice. SETTLARK does not guarantee a refund if delivery fails after a confirmed vault payment.",
   };
 }
@@ -200,6 +183,17 @@ async function lookup(id: string, credentialId: string) {
     .where(and(eq(schema.agentPayQuotes.id, id), eq(schema.agentPayQuotes.credentialId, credentialId))).limit(1);
   if (!row) throw new HttpError("Unknown quote", 404, "quote");
   return row;
+}
+
+async function scopedQuote(id: string, userId: string, owner: string, agentScope?: { agent: string; chainId: number; vault: string | null }) {
+  if (!UUID.test(id)) throw new HttpError("Unknown quote", 404, "quote");
+  const q = schema.agentPayQuotes;
+  const [row] = await db().select({ quote: q }).from(q)
+    .innerJoin(schema.agentPayCredentials, eq(q.credentialId, schema.agentPayCredentials.id))
+    .where(and(eq(q.id, id), eq(q.owner, owner), eq(schema.agentPayCredentials.userId, userId),
+      agentScope ? and(eq(q.agent, agentScope.agent), eq(q.chainId, agentScope.chainId), eq(q.vault, agentScope.vault ?? "")) : undefined)).limit(1);
+  if (!row) throw new HttpError("Unknown quote", 404, "quote");
+  return row.quote;
 }
 function requireMatch(row: Quote, config: ReturnType<typeof activeConfig>) {
   if (row.chainId !== config.chainId || row.vault !== config.vault || row.token !== config.token || row.recipient !== config.seller)
@@ -236,7 +230,9 @@ async function readBudget(config: ReturnType<typeof activeConfig>, owner: Addres
 }
 
 async function prepare(row: Quote, config: ReturnType<typeof activeConfig>) {
-  if (row.verifiedAt || Date.now() >= row.expiresAt.getTime()) throw new HttpError("Quote is expired or already settled", 409, "state");
+  if (row.verifiedAt || row.candidateTxHash || Date.now() >= row.expiresAt.getTime()) {
+    throw new HttpError("Quote is expired, awaiting confirmation or already settled", 409, "state");
+  }
   const { block, frozen, balance, allowed, epoch, expiry, perPayment, aggregateCap, spent, active, remaining } =
     await readBudget(config, address(row.owner), address(row.agent), address(row.recipient));
   const amount = BigInt(row.amount);
@@ -247,34 +243,39 @@ async function prepare(row: Quote, config: ReturnType<typeof activeConfig>) {
   const deadline = expiry < expires ? expiry : expires;
   if (deadline <= block.timestamp) throw new HttpError("Quote expired", 409, "state");
   const [updated] = await db().update(schema.agentPayQuotes).set({ epoch: epoch.toString(), deadline: deadline.toString() })
-    .where(and(eq(schema.agentPayQuotes.id, row.id), isNull(schema.agentPayQuotes.epoch), isNull(schema.agentPayQuotes.verifiedAt))).returning();
+    .where(and(eq(schema.agentPayQuotes.id, row.id), isNull(schema.agentPayQuotes.epoch), isNull(schema.agentPayQuotes.verifiedAt),
+      isNull(schema.agentPayQuotes.candidateTxHash))).returning();
   const prepared = updated ?? await lookup(row.id, row.credentialId);
-  if (prepared.verifiedAt || prepared.epoch !== epoch.toString() || prepared.deadline === null || BigInt(prepared.deadline) <= block.timestamp)
+  if (prepared.verifiedAt || prepared.candidateTxHash || prepared.epoch !== epoch.toString() || prepared.deadline === null || BigInt(prepared.deadline) <= block.timestamp)
     throw new HttpError("The quote is no longer available for preparation", 409, "state");
-  return { ...view(prepared), transaction: txFor(prepared), paymentRef: prepared.paymentRef, epoch: prepared.epoch, deadline: prepared.deadline };
+  return {
+    ...view(prepared), transaction: txFor(prepared), paymentRef: prepared.paymentRef, epoch: prepared.epoch,
+    deadline: prepared.deadline, idempotencyKey: prepared.idempotencyKey, inputHash: prepared.inputHash,
+  };
 }
 
 async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeConfig>) {
   if (row.verifiedAt) {
     if (row.txHash !== hash) throw new HttpError("This quote is already settled", 409, "state");
-    return respond(receipt(row, await persistDelivery(row)));
+    return respond(receipt(row));
   }
   const expected = txFor(row);
+  await recordCandidateHash(db(), row.id, hash);
   const { client, block } = await chainClient(config);
   const info = await client.getTransactionReceipt({ hash }).catch((e: Error) => {
     if (e.name === "TransactionReceiptNotFoundError") return null;
     throw e;
   });
-  if (!info) return respond({ status: "confirming", confirmations: "0", required: FINALITY_BLOCKS.toString() }, 202);
-  if (info.status !== "success" || info.transactionHash.toLowerCase() !== hash) throw new HttpError("Payment transaction was not successful", 409, "transaction");
+  if (!info) return respond({ status: "confirming", txHash: hash, confirmations: "0", required: FINALITY_BLOCKS.toString() }, 202);
   const confirmations = block.number >= info.blockNumber ? block.number - info.blockNumber : 0n;
-  if (confirmations < FINALITY_BLOCKS) return respond({ status: "confirming", confirmations: confirmations.toString(), required: FINALITY_BLOCKS.toString() }, 202);
+  if (confirmations < FINALITY_BLOCKS) return respond({ status: "confirming", txHash: hash, confirmations: confirmations.toString(), required: FINALITY_BLOCKS.toString() }, 202);
   const [canonical, tx] = await Promise.all([client.getBlock({ blockNumber: info.blockNumber }), client.getTransaction({ hash })]);
   if (canonical.hash !== info.blockHash || tx.blockHash !== canonical.hash || canonical.timestamp >= BigInt(row.deadline!) ||
-      tx.hash.toLowerCase() !== hash || tx.from.toLowerCase() !== expected.from.toLowerCase() ||
+      info.transactionHash.toLowerCase() !== hash || tx.hash.toLowerCase() !== hash || tx.from.toLowerCase() !== expected.from.toLowerCase() ||
       tx.to?.toLowerCase() !== expected.to.toLowerCase() || tx.value !== 0n || tx.input.toLowerCase() !== expected.data.toLowerCase()) {
     throw new HttpError("Transaction does not match the prepared payment on the canonical chain", 409, "transaction");
   }
+  if (info.status !== "success") return respond({ ...view(row), status: "reverted", txHash: hash }, 409);
   let matched = 0;
   for (const log of info.logs) {
     if (log.address.toLowerCase() !== config.vault.toLowerCase() || log.removed || log.transactionHash !== info.transactionHash || log.blockHash !== canonical.hash) continue;
@@ -289,7 +290,7 @@ async function confirm(row: Quote, hash: Hex, config: ReturnType<typeof activeCo
   }).where(and(eq(schema.agentPayQuotes.id, row.id), isNull(schema.agentPayQuotes.verifiedAt))).returning();
   const confirmed = settled ?? await lookup(row.id, row.credentialId);
   if (confirmed.txHash !== hash || !confirmed.verifiedAt) throw new HttpError("This quote is already settled", 409, "state");
-  return respond(receipt(confirmed, await persistDelivery(confirmed)));
+  return respond(receipt(await persistDelivery(db(), confirmed.id, deliver)));
 }
 
 export async function handleAgentPay(request: Request, path: string[]): Promise<Response> {
@@ -299,6 +300,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
   if (request.method === "GET" && route === "ready" && !id) {
     const config = publicConfig();
     let rpc = "unknown";
+    let vaultContract = "unconfigured";
     let tokenDecimals: number | null = null;
     try {
       const client = publicClientFor(config.chainId, process.env.RPC_URL);
@@ -306,11 +308,22 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
       else {
         rpc = "ok";
         tokenDecimals = Number(await client.readContract({ abi: erc20Abi, address: config.token, functionName: "decimals" }));
+        if (config.vault) {
+          try {
+            const [code, token] = await Promise.all([
+              client.getCode({ address: config.vault }),
+              client.readContract({ abi: agentVaultAbi, address: config.vault, functionName: "token" }),
+            ]);
+            vaultContract = code && code !== "0x" && getAddress(token) === config.token ? "verified_config" : "mismatch";
+          } catch {
+            vaultContract = "unavailable";
+          }
+        }
       }
     } catch {
       rpc = "unavailable";
     }
-    const ready = Boolean(config.enabled && rpc === "ok" && tokenDecimals === TUSD8_DECIMALS && config.vault);
+    const ready = config.enabled && rpc === "ok" && tokenDecimals === TUSD8_DECIMALS && vaultContract === "verified_config";
     return respond({
       configured: Boolean(config.vault),
       enabled: config.enabled,
@@ -320,24 +333,29 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
       vault: config.vault,
       rpc,
       tokenDecimals,
+      vaultContract,
       mcp: { hosted: true, path: "/api/mcp", transport: "streamable-http", signs: false, auth: "private_bearer" },
       signer: { hosted: false, code: "SIGNER_REQUIRED" },
     });
   }
   if (request.method === "GET" && route === "quotes" && !id) {
-    const config = activeConfig();
-    const credential = await bearer(request, config.chainId);
-    const rows = await db().select({
-      id: schema.agentPayQuotes.id,
-      serviceId: schema.agentPayQuotes.serviceId,
-      amount: schema.agentPayQuotes.amount,
-      txHash: schema.agentPayQuotes.txHash,
-      verifiedAt: schema.agentPayQuotes.verifiedAt,
-      expiresAt: schema.agentPayQuotes.expiresAt,
-      recipient: schema.agentPayQuotes.recipient,
-    }).from(schema.agentPayQuotes).where(eq(schema.agentPayQuotes.credentialId, credential.id))
-      .orderBy(desc(schema.agentPayQuotes.expiresAt)).limit(50);
-    return respond({ quotes: rows.map((row) => ({ ...row, explorer: row.txHash ? explorerTx(config.chainId, row.txHash as Hex) : null })) });
+    const config = publicConfig();
+    const credential = request.headers.has("authorization") ? await bearer(request, config.chainId) : null;
+    const userId = credential?.userId ?? (await requireUser(request)).userId;
+    const owner = credential?.owner ?? await sessionWallet(userId);
+    const q = schema.agentPayQuotes;
+    const rows = await db().select({ quote: q }).from(q)
+      .innerJoin(schema.agentPayCredentials, eq(q.credentialId, schema.agentPayCredentials.id))
+      .where(and(eq(schema.agentPayCredentials.userId, userId), eq(q.owner, owner),
+        credential ? and(eq(q.agent, credential.agent), eq(q.chainId, credential.chainId), eq(q.vault, config.vault ?? "")) : undefined))
+      .orderBy(desc(q.expiresAt), desc(q.id)).limit(50);
+    return respond({
+      owner,
+      quotes: rows.map(({ quote: row }) => ({
+        ...view(row), id: row.id, txHash: row.txHash, verifiedAt: row.verifiedAt,
+        deliveryState: deliveryState(row), explorer: row.txHash ? explorerTx(row.chainId, row.txHash as Hex) : null,
+      })),
+    });
   }
   if (request.method === "GET" && route === "services" && !id) {
     const config = publicConfig();
@@ -406,26 +424,45 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
     });
   }
 
-  if (request.method === "GET" && route === "receipt" && id && UUID.test(id)) {
-    const config = publicConfig();
+  if (((request.method === "GET" && route === "receipt") || (request.method === "POST" && route === "delivery")) && id && UUID.test(id)) {
+    const retry = route === "delivery";
     if (request.headers.has("authorization")) {
-      const row = await lookup(id, (await bearer(request, config.chainId)).id);
-      return respond(receipt(row, row.verifiedAt ? await persistDelivery(row) : undefined));
+      const credential = await bearer(request, publicConfig().chainId);
+      const row = await scopedQuote(id, credential.userId, credential.owner, { ...credential, vault: publicConfig().vault });
+      if (retry) await rateLimit(request, "payments.confirm", `agent-pay:${credential.userId}`);
+      return respond(receipt(retry && row.verifiedAt ? await persistDelivery(db(), row.id, deliver) : row));
     }
-    const session = await requireUser(request);
+    const session = retry ? await requireCsrf(request) : await requireUser(request);
     const owner = await sessionWallet(session.userId);
-    const [row] = await db().select({ quote: schema.agentPayQuotes }).from(schema.agentPayQuotes)
-      .innerJoin(schema.agentPayCredentials, eq(schema.agentPayQuotes.credentialId, schema.agentPayCredentials.id))
-      .where(and(eq(schema.agentPayQuotes.id, id), eq(schema.agentPayQuotes.owner, owner), eq(schema.agentPayQuotes.chainId, config.chainId),
-        eq(schema.agentPayCredentials.userId, session.userId))).limit(1);
-    if (!row) throw new HttpError("Unknown quote", 404, "quote");
-    return respond(receipt(row.quote, row.quote.verifiedAt ? await persistDelivery(row.quote) : undefined));
+    if (retry) await rateLimit(request, "payments.confirm", `agent-pay:${session.userId}`);
+    const row = await scopedQuote(id, session.userId, owner);
+    return respond(receipt(retry && row.verifiedAt ? await persistDelivery(db(), id, deliver) : row));
   }
 
   if (request.method !== "POST" || id || !["quote", "prepare", "verify"].includes(route ?? "")) throw new HttpError("Unknown Agent Pay route", 404, "not_found");
+  if (route === "verify") {
+    const config = publicConfig();
+    const body = await bodyFrom(request);
+    const quoteId = textField(body, "quoteId", 36);
+    let row: Quote;
+    if (request.headers.has("authorization")) {
+      const credential = await bearer(request, config.chainId);
+      await rateLimit(request, "payments.confirm", `agent-pay:${credential.userId}`);
+      row = await scopedQuote(quoteId, credential.userId, credential.owner, { ...credential, vault: config.vault });
+    } else {
+      const session = await requireCsrf(request);
+      await rateLimit(request, "payments.confirm", `agent-pay:${session.userId}`);
+      row = await scopedQuote(quoteId, session.userId, await sessionWallet(session.userId));
+    }
+    const hash = body.txHash === undefined ? row.candidateTxHash ?? row.txHash : textField(body, "txHash", 66).toLowerCase();
+    if (!hash || !HASH.test(hash)) throw new HttpError("A transaction hash is required", 400, "transaction");
+    return confirm(row, hash as Hex, {
+      enabled: config.enabled, chainId: row.chainId, vault: address(row.vault), token: address(row.token), seller: address(row.recipient),
+    });
+  }
   const config = activeConfig();
   const credential = await bearer(request, config.chainId);
-  await rateLimit(request, route === "verify" ? "payments.confirm" : "orders.plan", `agent-pay:${credential.userId}`);
+  await rateLimit(request, "orders.plan", `agent-pay:${credential.userId}`);
   const body = await bodyFrom(request);
   if (route === "quote") {
     const serviceId = textField(body, "serviceId", 40);
@@ -437,7 +474,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
     if (serviceId === BITCOIN) {
       let parsed: { coinId?: string; vsCurrency?: string };
       try { parsed = JSON.parse(input) as { coinId?: string; vsCurrency?: string }; } catch { throw new HttpError("bitcoin-market input must be JSON {coinId,vsCurrency}", 400, "input"); }
-      if (parsed.coinId !== "bitcoin" || parsed.vsCurrency !== "usd") {
+      if (parsed?.coinId !== "bitcoin" || parsed.vsCurrency !== "usd") {
         throw new HttpError("Only coinId bitcoin and vsCurrency usd are sold", 400, "input");
       }
     }
@@ -455,10 +492,7 @@ export async function handleAgentPay(request: Request, path: string[]): Promise<
     requireMatch(row, config);
     return respond(view(row), created ? 201 : 200);
   }
-  const row = await lookup(textField(body, "quoteId", 36), credential.id);
+  const row = await scopedQuote(textField(body, "quoteId", 36), credential.userId, credential.owner, { ...credential, vault: config.vault });
   requireMatch(row, config);
-  if (route === "prepare") return respond(await prepare(row, config));
-  const suppliedHash = textField(body, "txHash", 66).toLowerCase();
-  if (!HASH.test(suppliedHash)) throw new HttpError("A transaction hash is required", 400, "transaction");
-  return confirm(row, suppliedHash as Hex, config);
+  return respond(await prepare(row, config));
 }

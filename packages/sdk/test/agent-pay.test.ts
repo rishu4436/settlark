@@ -79,10 +79,22 @@ describe("Agent Pay buyer SDK", () => {
     expect(() => assertAgentPayPrepared(terms, prepared, pin, Date.parse(terms.expiresAt))).toThrow(/expired/);
   });
 
-  it("refuses Anvil keys and unsigned Aevum broadcasts", () => {
-    expect(() => assertSafeAgentPayBroadcast(prepared, pin, terms.agent, false, now)).toThrow(/AGENT_PAY_ALLOW_AEVUM/);
-    expect(() => assertSafeAgentPayBroadcast(prepared, pin, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", true, now)).toThrow(/Anvil/);
-    expect(() => assertSafeAgentPayBroadcast(prepared, pin, addr("9"), true, now)).toThrow(/granted agent/);
-    expect(assertSafeAgentPayBroadcast(prepared, pin, terms.agent, true, now).transaction.to).toBe(terms.vault);
+  it("requires a separately approved testnet intent before permitting a broadcast", () => {
+    const intent = {
+      ...terms, paymentRef: hash, epoch: "1", maximumAmount: terms.amount,
+      idempotencyKey: "approved-request-1", inputHash: "c".repeat(64),
+    };
+    const candidate = { ...prepared, idempotencyKey: intent.idempotencyKey, inputHash: intent.inputHash };
+    expect(() => assertSafeAgentPayBroadcast(candidate, intent, terms.agent, false, now)).toThrow(/AGENT_PAY_ALLOW_AEVUM/);
+    expect(() => assertSafeAgentPayBroadcast(candidate, intent, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", true, now)).toThrow(/Anvil/);
+    expect(() => assertSafeAgentPayBroadcast(candidate, intent, addr("9"), true, now)).toThrow(/granted agent/);
+    expect(() => assertSafeAgentPayBroadcast(candidate, { ...intent, chainId: 1 }, terms.agent, true, now)).toThrow(/testnet/);
+    for (const changed of [
+      { recipient: addr("9") }, { owner: addr("9") }, { maximumAmount: "1" }, { idempotencyKey: "different-request" },
+      { quoteId: "different-quote" }, { paymentRef: `0x${"d".repeat(64)}` }, { epoch: "2" }, { inputHash: "d".repeat(64) },
+    ]) {
+      expect(() => assertSafeAgentPayBroadcast(candidate, { ...intent, ...changed }, terms.agent, true, now)).toThrow();
+    }
+    expect(assertSafeAgentPayBroadcast(candidate, intent, terms.agent, true, now).transaction.to).toBe(terms.vault);
   });
 });

@@ -34,6 +34,11 @@ export type AgentPayPrepared = AgentPayQuote & {
   paymentRef: EvmAddress;
   epoch: string | number;
   deadline: string | number;
+  idempotencyKey?: string;
+  inputHash?: string;
+};
+export type AgentPayPurchaseIntent = Omit<AgentPayQuote, "status"> & {
+  paymentRef: string; epoch: string; maximumAmount: string; idempotencyKey: string; inputHash: string;
 };
 export type AgentPayResult = {
   status: string;
@@ -41,6 +46,10 @@ export type AgentPayResult = {
   required?: number | string;
   receipt?: unknown;
   result?: unknown;
+  resultHash?: string | null;
+  resultHashVersion?: string | null;
+  deliveredAt?: string | null;
+  delivery?: { state: string; attempts: number; retryAfter: string | null; retryPath: string | null; error: string | null };
 };
 
 export type AgentPayBudget = {
@@ -151,18 +160,25 @@ const ANVIL = new Set([
 
 /** Local-only gate before a signer may broadcast. Does not take a private key. */
 export function assertSafeAgentPayBroadcast(
-  prepared: AgentPayPrepared,
-  pinned: { chainId: number; token: EvmAddress; vault: EvmAddress; agent: EvmAddress },
+  prepared: unknown,
+  intent: AgentPayPurchaseIntent,
   signerAddress: string,
   allowAevum = false,
   nowMs = Date.now(),
 ): AgentPayPrepared {
-  const ready = assertAgentPayPrepared(prepared, prepared, pinned, nowMs);
-  if (ready.chainId === 44005 && !allowAevum) throw new Error("Set AGENT_PAY_ALLOW_AEVUM=true to broadcast on Aevum");
-  if (ready.chainId === 44005 && ANVIL.has(signerAddress.toLowerCase())) throw new Error("Anvil keys cannot sign on Aevum");
-  if (!same(signerAddress, pinned.agent)) throw new Error("Signer is not the granted agent");
-  if (!same(ready.transaction.data.slice(0, 10), PAY_SELECTOR)) throw new Error("Calldata is not vault.pay()");
-  if (ready.transaction.value !== "0") throw new Error("Native value must be zero");
+  if (![31337, 44005].includes(intent.chainId)) throw new Error("Agent Pay signing is testnet-only");
+  if (intent.chainId === 44005 && !allowAevum) throw new Error("Set AGENT_PAY_ALLOW_AEVUM=true to broadcast on Aevum");
+  if (intent.chainId === 44005 && ANVIL.has(signerAddress.toLowerCase())) throw new Error("Anvil keys cannot sign on Aevum");
+  const approved = quote({ ...intent, status: "approved" });
+  if (!same(signerAddress, approved.agent) || same(approved.owner, approved.agent)) throw new Error("Signer is not the separate granted agent");
+  const ready = assertAgentPayPrepared(approved, prepared, approved, nowMs);
+  if (!HASH.test(intent.paymentRef) || !same(ready.paymentRef, intent.paymentRef) ||
+      uint(ready.epoch, (1n << 64n) - 1n) !== uint(intent.epoch, (1n << 64n) - 1n) ||
+      !/^[\w-]{8,80}$/.test(intent.idempotencyKey) || ready.idempotencyKey !== intent.idempotencyKey ||
+      !/^[a-f\d]{64}$/.test(intent.inputHash) || ready.inputHash !== intent.inputHash ||
+      uint(ready.amount, MAX_UINT256) > uint(intent.maximumAmount, MAX_UINT256)) {
+    throw new Error("Prepared payment does not match the approved purchase intent");
+  }
   return ready;
 }
 
@@ -238,6 +254,10 @@ export class SettlarkAgentPayClient {
 
   async receipt(quoteId: string): Promise<AgentPayResult> {
     return this.unpackResult(await this.request("GET", `/receipt/${encodeURIComponent(quoteId)}`, true));
+  }
+
+  async retryDelivery(quoteId: string): Promise<AgentPayResult> {
+    return this.unpackResult(await this.request("POST", `/delivery/${encodeURIComponent(quoteId)}`, true));
   }
 
   private unpackResult(v: unknown): AgentPayResult {

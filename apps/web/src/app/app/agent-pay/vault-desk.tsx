@@ -17,6 +17,7 @@ import { knownChainId, wagmiConfig } from "@/lib/wagmi";
 import { getRecipientList, usdAmount } from "./vault-input";
 import { CredentialsPanel } from "./credentials-panel";
 import { ConnectMcp } from "./connect-mcp";
+import { PurchaseHistory } from "./purchase-history";
 
 type RemoteConfig = { chainId?: number; token?: unknown; vault?: unknown; enabled?: boolean };
 type Operation =
@@ -342,6 +343,7 @@ function VaultPanel({ chain, token, vault, owner, access, credentialOwnerMatches
       {owner && tokenOK ? credentialOwnerMatches ? (
         <>
           <CredentialsPanel owner={owner} />
+          <PurchaseHistory key={owner} owner={owner} />
           <ConnectMcp />
         </>
       ) : <p className="card p-4 text-sm text-muted">To manage Agent API credentials, connect the account’s verified primary wallet on this network.</p> : null}
