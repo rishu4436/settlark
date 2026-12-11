@@ -8,7 +8,7 @@ import { platformAddress, requireContract, termsHashOf } from "./onchain";
 import { getDb, schema } from "@settlark/db";
 import { encryptSecret, randomToken, sha256 } from "./crypto";
 
-import { HttpError, json, optionalText, readJson, textField } from "./http";
+import { HttpError, isUuid, json, optionalText, readJson, textField } from "./http";
 import { requireCsrf, requireUser } from "./session";
 import { orgFor, requirePlatform } from "./authz";
 import { rateLimit } from "./rateLimit";
@@ -276,6 +276,7 @@ export async function handleRest(request: Request, path: string[], method: strin
 
   if (method === "GET" && path[0] === "public" && path[1] === "claims" && path[2]) {
     await rateLimit(request, "public.read");
+    if (!isUuid(path[2])) throw new HttpError("Claim not found", 404, "not_found");
     const [claim] = await database().select().from(schema.claimLinks).where(eq(schema.claimLinks.id, path[2])).limit(1);
     if (!claim) throw new HttpError("Claim not found", 404, "not_found");
     return json({

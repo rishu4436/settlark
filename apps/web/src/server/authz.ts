@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { can, canPlatform, isRole, type Capability, type PlatformCapability } from "@settlark/core";
 import { getDb, schema } from "@settlark/db";
-import { HttpError } from "./http";
+import { HttpError, isUuid } from "./http";
 
 /**
  * Authorization by capability in an explicitly selected, verified organization.
@@ -17,13 +17,11 @@ export function requestedOrg(request: Request): string | null {
   return match ? decodeURIComponent(match[1]!) : null;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export async function activeMembership(request: Request, userId: string) {
   const wanted = requestedOrg(request);
   const db = getDb();
   if (wanted) {
-    if (!UUID.test(wanted)) throw new HttpError("Unknown organization", 403, "org");
+    if (!isUuid(wanted)) throw new HttpError("Unknown organization", 403, "org");
     const [membership] = await db
       .select()
       .from(schema.memberships)

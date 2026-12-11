@@ -104,6 +104,13 @@ describe.skipIf(!enabled)("web API (real handler + Postgres)", () => {
     await member(orgB, multi, "finance");
   }, 60_000);
 
+  it("returns the same not-found response for malformed and unknown public claim IDs", async () => {
+    const malformed = await call(null, "GET", "public/claims/smoke-id");
+    const missing = await call(null, "GET", "public/claims/90a7b1dc-c3a4-44a1-9f7e-af3781edf683");
+    expect(malformed).toEqual(missing);
+    expect(malformed.status).toBe(404);
+  });
+
   afterAll(async () => {
     await sql?.end();
     const { getDb } = await import("@settlark/db");

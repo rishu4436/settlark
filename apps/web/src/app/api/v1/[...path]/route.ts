@@ -7,9 +7,9 @@ async function dispatch(request: Request, context: { params: Promise<{ path: str
     return await handleApi(request, path);
   } catch (error) {
     if (error instanceof HttpError) return Response.json({ ...(error.details ?? {}), error: error.message, code: error.code }, { status: error.status });
-    const message = error instanceof Error ? error.message : "Request failed";
-    console.error("api_error", message);
-    return Response.json({ error: "Request failed" }, { status: 500 });
+    const requestId = crypto.randomUUID();
+    console.error("api_error", { requestId, method: request.method });
+    return Response.json({ error: "Request failed" }, { status: 500, headers: { "x-request-id": requestId } });
   }
 }
 
