@@ -40,13 +40,15 @@ export async function verifyStoredLog(client: PublicClient, abi: Abi, event: Sto
   let receipt: Awaited<ReturnType<PublicClient["getTransactionReceipt"]>>;
   try {
     receipt = await client.getTransactionReceipt({ hash: event.tx_hash as Hex });
+    if (receipt.status !== "success" || receipt.transactionHash.toLowerCase() !== event.tx_hash.toLowerCase() ||
+        receipt.blockNumber !== BigInt(event.block_number) || receipt.blockHash.toLowerCase() !== event.block_hash.toLowerCase()) return null;
+    const canonical = await client.getBlock({ blockNumber: receipt.blockNumber });
+    if (canonical.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return null;
   } catch {
     return null;
   }
-  if (receipt.status !== "success") return null;
-  if (receipt.blockHash.toLowerCase() !== event.block_hash.toLowerCase()) return null;
   const match = receipt.logs.find(
-    (log) => log.logIndex === event.log_index && log.address.toLowerCase() === event.contract.toLowerCase(),
+    (log) => !log.removed && log.logIndex === event.log_index && log.address.toLowerCase() === event.contract.toLowerCase(),
   );
   if (!match || match.topics.length === 0) return null;
   try {

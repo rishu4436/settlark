@@ -17,6 +17,7 @@ import {
 } from "@settlark/core";
 import { toJson, type Sql } from "../db.js";
 import { PermanentJobError } from "../errors.js";
+import { reserveGrant } from "../grant-reservations.js";
 import { appTransition, type OrderRow } from "../orders.js";
 import { settleCalldata, type ChainPort } from "./chainPort.js";
 import { ProviderCallError, planHashOf, type ProviderTransport, type StoredPlan } from "@settlark/agent";
@@ -71,22 +72,6 @@ async function loadGraph(sql: Sql, order: ExecOrderRow): Promise<WorkflowGraph> 
   if (!row?.published_at) throw new PermanentJobError("workflow version is not published");
   assertWorkflowGraph(row.graph);
   return row.graph;
-}
-
-export async function checkGrant(sql: Sql, order: ExecOrderRow, plan: StoredPlan): Promise<{ id: string }> {
-  const rows = await sql<{ id: string; max_per_action: string; aggregate_cap: string; spent: string }[]>`
-    select id, max_per_action, aggregate_cap, spent from agent_grants
-    where org_id = ${order.org_id}
-      and lower(agent_address) = lower(${order.agent_address ?? ""})
-      and chain_id = ${order.chain_id}
-      and revoked_at is null
-      and expiry > now()
-    order by created_at desc
-  `;
-  const need = BigInt(order.max_provider_cost);
-  const grant = rows.find((g) => BigInt(g.max_per_action) >= BigInt(plan.maxPerAction) && BigInt(g.aggregate_cap) - BigInt(g.spent) >= need);
-  if (!grant) throw new PermanentJobError("no active agent grant covers this order (revoked, expired, or over its caps)");
-  return grant;
 }
 
 /** Order must be live on chain, not revoked, and its on-chain terms must equal what the platform planned. */
@@ -204,7 +189,6 @@ export async function executeOrder(deps: ExecutorDeps, order: ExecOrderRow): Pro
   if (!order.agent_address || !isAddress(order.agent_address)) throw new PermanentJobError("order has no agent");
   const plan = parsePlan(order);
   const graph = await loadGraph(sql, order);
-  await checkGrant(sql, order, plan);
   const onchain = await checkChain(deps, order, plan);
   if (onchain.status === "Settled" || onchain.status === "Refunded" || onchain.status === "Partial") {
     return { state: "already", status: onchain.status };
@@ -214,6 +198,7 @@ export async function executeOrder(deps: ExecutorDeps, order: ExecOrderRow): Pro
   if (onchain.terms.expiry <= chainNow + 120n) {
     return { state: "expired" };
   }
+  await reserveGrant(sql, order, Number(onchain.terms.policyVersion), BigInt(plan.maxPerAction));
 
   if (order.status === "FUNDED") await appTransition(sql, order, "RUNNING", { intent: "execute" });
   if (order.status === "RETRY_WAIT") await appTransition(sql, order, "RUNNING", { intent: "resume" });
@@ -323,11 +308,8 @@ export async function executeOrder(deps: ExecutorDeps, order: ExecOrderRow): Pro
     if (error instanceof SettlementError) return await failOrder(sql, order, `settlement rejected before signing: ${error.message}`);
     throw error;
   }
+  await reserveGrant(sql, order, Number(t.policyVersion), BigInt(plan.maxPerAction));
   if (order.status === "DELIVERY_VERIFIED") {
-    await sql.begin(async (tx) => {
-      const grant = await checkGrant(tx as unknown as Sql, order, plan);
-      await tx`update agent_grants set spent = spent + ${settlement.providerCost.toString()} where id = ${grant.id}`;
-    });
     await appTransition(sql, order, "SETTLEMENT_SUBMITTED", { providerCost: settlement.providerCost.toString(), rows: settlement.rows.length });
   }
   const data = settleCalldata(order.order_key as Hex, settlement.rows, settlement.refundAmount, outputHash, receiptHash);

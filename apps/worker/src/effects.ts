@@ -5,6 +5,7 @@ import { FINALITY_BLOCKS } from "./abi.js";
 import { toJson, type Sql } from "./db.js";
 import { enqueueJob } from "./jobs.js";
 import { applyChainStatus, type OrderRow } from "./orders.js";
+import { finalizeGrantReservation } from "./grant-reservations.js";
 import type { StoredEvent, VerifiedLog } from "./verifyLog.js";
 import { verifyStoredLog } from "./verifyLog.js";
 import { contractAbi } from "./indexer.js";
@@ -170,8 +171,12 @@ export async function applyVerified(sql: Sql, log: VerifiedLog, chain: { chainId
     const result = await applyChainStatus(sql, order, target, detail);
     if (result !== "blocked") {
       if (target === "FUNDED") await sql`update orders set tx_fund = ${hash} where id = ${order.id} and tx_fund is null`;
-      if (target === "SETTLED") await sql`update orders set tx_settle = ${hash}, delivery_hash = ${String(log.args.deliveryHash ?? "")} where id = ${order.id}`;
+      if (target === "SETTLED") {
+        await finalizeGrantReservation(sql, order.id, BigInt(String(log.args.providerCost)), "settled");
+        await sql`update orders set tx_settle = ${hash}, delivery_hash = ${String(log.args.deliveryHash ?? "")} where id = ${order.id}`;
+      }
       if (target === "REFUNDED" || target === "PARTIAL_COST_INCURRED") {
+        await finalizeGrantReservation(sql, order.id, BigInt(String(log.args.spentKept ?? "0")), "released");
         await sql`update orders set tx_refund = ${hash} where id = ${order.id} and tx_refund is null`;
       }
     }
