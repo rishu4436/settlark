@@ -1,5 +1,7 @@
 # SETTLARK
 
+[Watch the four-minute hackathon demo](demo-video/settlark-hackathon-demo.mp4).
+
 Bill anyone by @name. Get paid to your wallet. A stablecoin settlement platform for the QDay Aevum testnet (chain 44005, tUSD8).
 
 The flagship flow is programmable commerce: a merchant publishes an immutable workflow (market data -> statistics ->
