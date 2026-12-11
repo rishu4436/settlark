@@ -246,14 +246,22 @@ describe.skipIf(!enabled)("web API (real handler + Postgres)", () => {
   it("rate-limits sign-in challenges per client in shared Postgres storage", async () => {
     const address = "0x3333333333333333333333333333333333333333";
     const statuses: number[] = [];
-    for (let i = 0; i < 22; i++) {
-      const headers = new Headers({ origin: ORIGIN, "content-type": "application/json", "x-forwarded-for": "203.0.113.9" });
-      const request = new Request(`${ORIGIN}/api/v1/auth/challenge`, { method: "POST", headers, body: JSON.stringify({ address, chainId: 31337 }) });
-      try {
-        statuses.push((await handleApi(request, ["auth", "challenge"])).status);
-      } catch (error) {
-        statuses.push((error as { status: number }).status);
+    const fixedTime = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(fixedTime);
+    vi.stubEnv("VERCEL", "1");
+    try {
+      for (let i = 0; i < 22; i++) {
+        const headers = new Headers({ origin: ORIGIN, "content-type": "application/json", "x-vercel-forwarded-for": "203.0.113.9" });
+        const request = new Request(`${ORIGIN}/api/v1/auth/challenge`, { method: "POST", headers, body: JSON.stringify({ address, chainId: 31337 }) });
+        try {
+          statuses.push((await handleApi(request, ["auth", "challenge"])).status);
+        } catch (error) {
+          statuses.push((error as { status: number }).status);
+        }
       }
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllEnvs();
     }
     expect(statuses.slice(0, 20).every((s) => s === 200)).toBe(true);
     expect(statuses.slice(20)).toEqual([429, 429]);
