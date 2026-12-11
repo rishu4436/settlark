@@ -61,7 +61,7 @@ describe.skipIf(!enabled)("reward job maps wallet-first users", () => {
     await drop?.();
   });
 
-  async function run(paymentId: Hex, payer: `0x${string}`, merchant: `0x${string}`) {
+  async function run(paymentId: Hex, payer: `0x${string}`, merchant: `0x${string}`, canonical = true) {
     n += 1;
     const txHash = hex(1000 + n);
     const blockHash = hex(2000 + n);
@@ -71,6 +71,7 @@ describe.skipIf(!enabled)("reward job maps wallet-first users", () => {
       values (44005, ${CHECKOUT}, ${txHash}, ${n}, 100, ${blockHash}, 'Paid', '{}') returning id`;
     const client = {
       getTransactionReceipt: async () => ({ status: "success", blockHash, transactionHash: txHash, blockNumber: 100n, logs: [log] }),
+      getBlock: async () => ({ hash: canonical ? blockHash : hex(3000) }),
     } as unknown as PublicClient;
     const job = { id: `j${n}`, type: "reward", idempotency_key: `k${n}`, payload: { chainEventId: event!.id }, status: "leased", lease_owner: "t", attempts: 1, max_attempts: 8, last_error: null } satisfies JobRow;
     return handleReward(sql, client, contracts, 200n, job);
@@ -108,9 +109,15 @@ describe.skipIf(!enabled)("reward job maps wallet-first users", () => {
     expect((await ledgerOf(payerUser)).length).toBe(0);
   });
 
+  it("holds rewards when the receipt block differs from the canonical block", async () => {
+    await expect(run(hex(1), PAYER, MERCHANT, false)).rejects.toThrow(/event is not final/);
+  });
+
   it("awards first_issued_invoice once to the workspace owner when an invoice is published", async () => {
     const [inv] = await sql<{ id: string }[]>`select id from invoices where number = 'INV-2'`;
     const [other] = await sql<{ id: string }[]>`select id from invoices where number = 'INV-1'`;
+    expect(await awardFirstIssuedInvoice(sql, inv!.id)).toBe("no published invoice owner");
+    await sql`update invoices set issued_at = now() where id in (${inv!.id}, ${other!.id})`;
     expect(await awardFirstIssuedInvoice(sql, inv!.id)).toBe("award credited");
     expect(await awardFirstIssuedInvoice(sql, other!.id)).toMatch(/already/i);
     const rows = await sql`select points::text from points_ledger where user_id = ${merchantUser} and mission = 'first_issued_invoice'`;

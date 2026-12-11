@@ -3,11 +3,12 @@
  * `@settlark/core`; nothing is invented. BigInt values never leave this file as numbers: JSON cannot carry them
  * (the previous /rewards handler returned raw BigInts from `levelFor`, which made Response.json throw).
  */
-import { and, desc, eq, ilike } from "drizzle-orm";
-import { decideAward, LEVELS, levelFor, MISSION_RULES, reviewDecision, RULE_VERSION, type MissionKey } from "@settlark/core";
+import { and, desc, eq, gt, ilike, lte, sql } from "drizzle-orm";
+import { decideAward, LEVELS, levelFor, MISSION_RULES, RULE_VERSION, type MissionKey } from "@settlark/core";
 import { getDb, schema } from "@settlark/db";
 
 export const GENESIS_SEASON = "00000000-0000-4000-8000-000000000001";
+export const SANDBOX_SEASON = "00000000-0000-4000-8000-000000000002";
 
 /** Missions the application actually awards today. The rest are published rules with no trigger wired yet. */
 export const AWARDED_NOW: ReadonlySet<string> = new Set<MissionKey>([
@@ -37,9 +38,9 @@ export type MissionView = {
   pending: string;
 };
 
-type LedgerRow = typeof schema.pointsLedger.$inferSelect;
+type LedgerGroup = Pick<typeof schema.pointsLedger.$inferSelect, "seasonId" | "mission" | "status" | "points"> & { awards: number };
 
-export function summarize(rows: LedgerRow[], seasonId: string) {
+function summarize(rows: LedgerGroup[], seasonId: string) {
   let credited = 0n;
   let pending = 0n;
   for (const row of rows) {
@@ -58,7 +59,7 @@ export function summarize(rows: LedgerRow[], seasonId: string) {
       maxAwards: rule.maxAwards ?? null,
       live: AWARDED_NOW.has(rule.key),
       state,
-      awards: mine.length,
+      awards: mine.reduce((total, row) => total + row.awards, 0),
       credited: sum("credited").toString(),
       pending: sum("pending").toString(),
     };
@@ -77,37 +78,40 @@ export function levelView(lifetime: bigint) {
   };
 }
 
-export async function leaderboard(limit = 50) {
-  const rows = await getDb()
-    .select({ userId: schema.pointsLedger.userId, alias: schema.users.alias, points: schema.pointsLedger.points, status: schema.pointsLedger.status, optIn: schema.users.leaderboardOptIn })
-    .from(schema.pointsLedger)
-    .innerJoin(schema.users, eq(schema.users.id, schema.pointsLedger.userId))
-    .where(eq(schema.pointsLedger.seasonId, GENESIS_SEASON));
-  const totals = new Map<string, { alias: string; points: bigint }>();
-  for (const row of rows) {
-    if (!row.optIn || !row.alias || row.status !== "credited") continue;
-    const entry = totals.get(row.userId) ?? { alias: row.alias, points: 0n };
-    entry.points += BigInt(row.points);
-    totals.set(row.userId, entry);
-  }
-  // Rows are keyed per user so two users who picked the same alias are not merged into one entry.
-  const ranked = [...totals.entries()]
-    .map(([userId, v]) => ({ userId, alias: v.alias, points: v.points }))
-    .sort((a, b) => (a.points === b.points ? a.alias.localeCompare(b.alias) : a.points > b.points ? -1 : 1));
-  return { ranked, board: ranked.slice(0, limit).map((r, i) => ({ rank: i + 1, alias: r.alias, points: r.points.toString() })) };
+export async function leaderboard(limit = 50, offset = 0, viewerId: string | null = null) {
+  const rows = await getDb().execute<{ user_id: string; alias: string; points: string; rank: number }>(sql`
+    with ranked as (
+      select u.id as user_id, u.alias, sum(p.points)::text as points,
+        row_number() over (order by sum(p.points) desc, u.alias collate "C" asc, u.id asc)::int as rank
+      from points_ledger p join users u on u.id = p.user_id
+      where p.season_id = ${GENESIS_SEASON} and p.status = 'credited'
+        and u.leaderboard_opt_in and u.alias <> ''
+      group by u.id, u.alias
+    )
+    select * from ranked where (rank > ${offset} and rank <= ${offset + limit}) or user_id = ${viewerId}::uuid
+    order by rank
+  `);
+  return {
+    rank: rows.find((row) => row.user_id === viewerId)?.rank ?? null,
+    board: rows.filter((row) => row.rank > offset && row.rank <= offset + limit)
+      .map(({ rank, alias, points }) => ({ rank, alias, points })),
+  };
 }
 
-export async function rewardsFor(userId: string) {
+export async function rewardsFor(userId: string, limit = 50, offset = 0) {
   const database = getDb();
-  const rows = await database.select().from(schema.pointsLedger).where(eq(schema.pointsLedger.userId, userId)).orderBy(desc(schema.pointsLedger.createdAt));
-  const [season] = await database.select().from(schema.seasons).where(eq(schema.seasons.id, GENESIS_SEASON)).limit(1);
-  const [user] = await database.select({ alias: schema.users.alias, optIn: schema.users.leaderboardOptIn }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-  const { credited, pending, missions } = summarize(rows, GENESIS_SEASON);
-  const { ranked } = await leaderboard();
-  const position = ranked.findIndex((r) => r.userId === userId);
-  const seasons = new Map(
-    (await database.select({ id: schema.seasons.id, name: schema.seasons.name }).from(schema.seasons)).map((s) => [s.id, s.name]),
-  );
+  const p = schema.pointsLedger;
+  const [rows, groups, [season], [user], { rank }] = await Promise.all([
+    database.select({ row: p, season: schema.seasons.name }).from(p).innerJoin(schema.seasons, eq(schema.seasons.id, p.seasonId))
+      .where(eq(p.userId, userId)).orderBy(desc(p.createdAt), desc(p.id)).limit(limit + 1).offset(offset),
+    database.select({ seasonId: p.seasonId, mission: p.mission, status: p.status,
+      points: sql<string>`sum(${p.points})::text`, awards: sql<number>`count(*)::int`,
+    }).from(p).where(eq(p.userId, userId)).groupBy(p.seasonId, p.mission, p.status),
+    database.select().from(schema.seasons).where(eq(schema.seasons.id, GENESIS_SEASON)).limit(1),
+    database.select({ alias: schema.users.alias, optIn: schema.users.leaderboardOptIn }).from(schema.users).where(eq(schema.users.id, userId)).limit(1),
+    leaderboard(0, 0, userId),
+  ]);
+  const { credited, pending, missions } = summarize(groups, GENESIS_SEASON);
   return {
     ruleVersion: RULE_VERSION,
     disclaimer: "SLP are non-transferable application points. They are not a token, prize, or yield.",
@@ -121,15 +125,16 @@ export async function rewardsFor(userId: string) {
     missions,
     alias: user?.alias ?? null,
     optIn: user?.optIn ?? false,
-    rank: position >= 0 ? position + 1 : null,
-    ledger: rows.map((row) => ({
+    rank,
+    nextLedgerOffset: rows.length > limit ? offset + limit : null,
+    ledger: rows.slice(0, limit).map(({ row, season }) => ({
       id: row.id,
       mission: row.mission,
       points: row.points,
       status: row.status,
       reason: row.reason,
       createdAt: row.createdAt,
-      season: seasons.get(row.seasonId) ?? null,
+      season,
     })),
   };
 }
@@ -151,44 +156,38 @@ export async function creditMission(input: {
   weekKey?: string;
   campaignPoints?: bigint;
 }) {
-  const database = getDb();
-  const prior = await database
-    .select()
-    .from(schema.pointsLedger)
-    .where(and(eq(schema.pointsLedger.userId, input.userId), eq(schema.pointsLedger.seasonId, input.seasonId)));
-  const credited = prior.filter((row) => row.status === "credited" || row.status === "pending");
-  const decision = decideAward({
-    mission: input.mission,
-    userId: input.userId,
-    eventKey: input.eventKey,
-    seasonId: input.seasonId,
-    weekKey: input.weekKey,
-    campaignPoints: input.campaignPoints,
-    alreadyAwardedMissions: credited.map((row) => row.mission as MissionKey),
-    awardsForMission: credited.filter((row) => row.mission === input.mission).length,
-    eventAlreadyUsedForPayment: credited.some(
-      (row) => row.eventKey === input.eventKey && ["first_received_payment", "first_checkout_sale", "first_payout"].includes(row.mission),
-    ),
+  return getDb().transaction(async (database) => {
+    await database.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, input.userId)).for("update");
+    const now = new Date(Date.now());
+    const [season] = await database.select({ id: schema.seasons.id }).from(schema.seasons).where(and(
+      eq(schema.seasons.id, input.seasonId), lte(schema.seasons.startsAt, now), gt(schema.seasons.endsAt, now),
+    )).limit(1);
+    if (!season) return { ok: false as const, reason: "Season is closed" };
+    const prior = await database
+      .select()
+      .from(schema.pointsLedger)
+      .where(and(eq(schema.pointsLedger.userId, input.userId), eq(schema.pointsLedger.seasonId, input.seasonId)));
+    const accepted = prior.filter((row) => row.status === "credited" || row.status === "pending");
+    const decision = decideAward({
+      ...input,
+      alreadyAwardedMissions: accepted.map((row) => row.mission as MissionKey),
+      awardsForMission: accepted.filter((row) => row.mission === input.mission).length,
+      eventAlreadyUsedForPayment: accepted.some(
+        (row) => row.eventKey === input.eventKey && ["first_received_payment", "first_checkout_sale", "first_payout"].includes(row.mission),
+      ),
+    });
+    if (!decision.ok) return decision;
+    const [award] = await database.insert(schema.pointsLedger).values({
+      userId: input.userId,
+      seasonId: input.seasonId,
+      mission: input.mission,
+      points: decision.points.toString(),
+      idempotencyKey: decision.idempotencyKey,
+      eventKey: input.eventKey,
+      ruleVersion: decision.ruleVersion,
+      status: "credited",
+      reason: "",
+    }).onConflictDoNothing().returning({ id: schema.pointsLedger.id });
+    return award ? { ...decision, status: "credited" as const } : { ok: false as const, reason: "Award already recorded" };
   });
-  if (!decision.ok) return decision;
-  const risk = reviewDecision({
-    sameOwnerPayment: false,
-    repeatedCounterpartyCount: 0,
-    referralsLastDay: 0,
-    accountsFromNetworkLastHour: 0,
-    loopDetected: false,
-  });
-  const status = risk.hold ? "pending" : "credited";
-  await database.insert(schema.pointsLedger).values({
-    userId: input.userId,
-    seasonId: input.seasonId,
-    mission: input.mission,
-    points: decision.points.toString(),
-    idempotencyKey: decision.idempotencyKey,
-    eventKey: input.eventKey,
-    ruleVersion: decision.ruleVersion,
-    status,
-    reason: risk.hold ? risk.reasons.join("; ") : "",
-  }).onConflictDoNothing();
-  return { ...decision, status };
 }

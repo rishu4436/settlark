@@ -15,7 +15,7 @@ import { checkoutAbi, FINALITY_BLOCKS, publicClientFor } from "@settlark/chain";
 import { getDb, schema } from "@settlark/db";
 import { HttpError } from "./http";
 import { requireContract } from "./onchain";
-import { creditMission, GENESIS_SEASON } from "./rewards";
+import { creditMission, GENESIS_SEASON, SANDBOX_SEASON } from "./rewards";
 
 export const OPEN_PAYER: Address = "0x0000000000000000000000000000000000000000";
 /** A submitted tx that the RPC still cannot find after this long is treated as dropped. */
@@ -99,7 +99,10 @@ async function awardFirstIssued(row: InvoiceRow): Promise<void> {
   try {
     const [org] = await db().select({ ownerId: schema.organizations.ownerId }).from(schema.organizations).where(eq(schema.organizations.id, row.orgId)).limit(1);
     if (!org) return;
-    await creditMission({ userId: org.ownerId, mission: "first_issued_invoice", eventKey: `invoice:${row.id}`, seasonId: GENESIS_SEASON });
+    await creditMission({
+      userId: org.ownerId, mission: "first_issued_invoice", eventKey: `invoice:${row.id}`,
+      seasonId: row.chainId === 44005 ? GENESIS_SEASON : SANDBOX_SEASON,
+    });
   } catch {
     // A rewards failure must never block publishing an invoice.
   }

@@ -34,7 +34,7 @@ async function call(actor: Actor | null, method: string, route: string, body?: u
     headers.set("x-settlark-csrf", actor.csrf);
   }
   if (body !== undefined) headers.set("content-type", "application/json");
-  const response = await handleApi(new Request(`${ORIGIN}/api/v1/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), route.split("/"));
+  const response = await handleApi(new Request(`${ORIGIN}/api/v1/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), route.split("?")[0]!.split("/"));
   return { status: response.status, body: (await response.json()) as Record<string, any> };
 }
 
@@ -90,6 +90,9 @@ describe.skipIf(!enabled)("rewards API (wallet-first users)", () => {
     expect(res.body.level).toMatchObject({ name: "Builder", floor: "500", next: "2500", nextName: "Pioneer", toNext: "1850" });
     expect(res.body.season).toMatchObject({ name: "Genesis", ledger: "aevum", startsAt: "2026-12-07T00:00:00.000Z", endsAt: "2027-03-07T00:00:00.000Z" });
     expect(res.body.ledger).toHaveLength(3);
+    const one = await call(merchant, "GET", "rewards?limit=1");
+    expect(one.body.ledger).toHaveLength(1);
+    expect(one.body).toMatchObject({ credited: "650", pending: "200", nextLedgerOffset: 1 });
   });
 
   it("derives mission state from the ledger", async () => {
@@ -121,6 +124,8 @@ describe.skipIf(!enabled)("rewards API (wallet-first users)", () => {
       { rank: 1, alias: "lark", points: "650" },
       { rank: 2, alias: "lark", points: "150" },
     ]);
+    const page = await call(null, "GET", "leaderboard?limit=1&offset=1");
+    expect(page.body.board).toEqual([{ rank: 2, alias: "lark", points: "150" }]);
     const mine = await call(merchant, "GET", "rewards");
     expect(mine.body).toMatchObject({ rank: 1, alias: "lark", optIn: true });
     expect((await call(other, "GET", "rewards")).body.rank).toBe(2);
@@ -133,5 +138,22 @@ describe.skipIf(!enabled)("rewards API (wallet-first users)", () => {
     expect(await rewardForPayment(merchant.userId, TX)).toMatchObject({ mission: "first_received_payment", points: "500", status: "credited" });
     expect(await rewardForPayment(other.userId, TX)).toBeNull();
     expect(await rewardForPayment(merchant.userId, "not-a-hash")).toBeNull();
+  });
+
+  it("serializes one-time mission awards and checks the season's half-open time window", async () => {
+    const { creditMission } = await import("../src/server/rewards");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-11T12:00:00Z"));
+    try {
+      const first = await Promise.all(["first", "second"].map((key) => creditMission({
+        userId: empty.userId, seasonId: GENESIS, mission: "first_issued_invoice", eventKey: key,
+      })));
+      expect(first.filter((decision) => decision.ok)).toHaveLength(1);
+      clock.mockReturnValue(Date.parse("2027-03-07T00:00:00Z"));
+      expect(await creditMission({
+        userId: empty.userId, seasonId: GENESIS, mission: "secure_wallet", eventKey: "end-boundary",
+      })).toMatchObject({ ok: false });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

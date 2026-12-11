@@ -51,6 +51,16 @@ function chainId() {
   return Number(process.env.CHAIN_ID ?? 44005);
 }
 
+function rewardsPage(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const limit = Number(params.get("limit") ?? 50);
+  const offset = Number(params.get("offset") ?? 0);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) {
+    throw new HttpError("Use a limit of 1–100 and an offset of 0–100000", 400, "pagination");
+  }
+  return { limit, offset };
+}
+
 function sessionSecret() {
   const key = process.env.SESSION_SECRET;
   if (!key || key.length < 32) throw new HttpError("SESSION_SECRET is not configured", 503, "config");
@@ -318,7 +328,6 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
       termsHash,
       creatorAddress: merchant,
     }).where(and(eq(schema.invoices.id, invoice.id), eq(schema.invoices.status, "draft")));
-    await creditMission({ userId: session.userId, mission: "first_issued_invoice", eventKey: `invoice:${invoice.id}`, seasonId: GENESIS });
     return json({
       paymentId,
       paymentRef,
@@ -658,7 +667,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
 
   if (method === "GET" && route === "rewards") {
     const session = await requireUser(request);
-    return json(await rewardsFor(session.userId));
+    const { limit, offset } = rewardsPage(request);
+    return json(await rewardsFor(session.userId, limit, offset));
   }
 
   if (method === "GET" && route === "referrals") {
@@ -698,7 +708,8 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
   }
 
   if (method === "GET" && route === "leaderboard") {
-    const { board } = await leaderboard();
+    const { limit, offset } = rewardsPage(request);
+    const { board } = await leaderboard(limit, offset);
     return json({ board, disclaimer: "Opt-in aliases only. Testnet points have no cash value." });
   }
 
