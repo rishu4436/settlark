@@ -40,18 +40,18 @@ export function ConnectMcp() {
   async function testEndpoint() {
     setProbe("Testing…");
     try {
-      const get = await fetch("/api/mcp", { method: "GET" });
       const post = await fetch("/api/mcp", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+          protocolVersion: "2025-03-26", clientInfo: { name: "settlark-browser-probe", version: "1" }, capabilities: {},
+        } }),
       });
-      const getBody = (await get.json()) as { name?: string; signs?: boolean };
-      if (get.ok && getBody.name === "settlark-mcp" && post.status === 401) {
-        setProbe("Endpoint up. Unauthenticated initialize is 401. Hosted MCP does not sign. x402 and OAuth stay disabled.");
+      if (post.status === 401) {
+        setProbe("Endpoint reachable. Add your Agent Pay credential in your MCP client to complete the handshake.");
         return;
       }
-      setProbe(`Unexpected: GET ${get.status}, POST ${post.status}`);
+      setProbe(`Unexpected response (HTTP ${post.status}).`);
     } catch (error) {
       setProbe(error instanceof Error ? error.message : "Probe failed");
     }

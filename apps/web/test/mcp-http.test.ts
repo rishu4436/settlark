@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HttpError } from "../src/server/http";
 
 const requireAgentPayBearer = vi.fn();
@@ -9,6 +11,7 @@ vi.mock("../src/server/agent-pay", () => ({
   handleAgentPay: (...args: unknown[]) => handleAgentPay(...args),
 }));
 vi.mock("../src/server/ready", () => ({ databaseReady: vi.fn() }));
+vi.mock("../src/server/rateLimit", () => ({ rateLimit: vi.fn() }));
 vi.mock("../src/server/origin", () => ({ originAllowed: () => true }));
 
 const { handleMcp } = await import("../src/server/mcp-http");
@@ -55,6 +58,29 @@ describe("hosted MCP", () => {
     expect(body.result.tools.map((tool) => tool.name)).toContain("agent_pay_execute");
   });
 
+  it("interoperates with the MCP SDK through initialization, discovery and the signing gate", async () => {
+    const methods: string[] = [];
+    const transport = new StreamableHTTPClientTransport(new URL("https://settlark.vercel.app/api/mcp"), {
+      requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.method === "POST") methods.push((await request.clone().json()).method);
+        return handleMcp(request);
+      },
+    });
+    handleAgentPay.mockImplementation(async () => Response.json({ services: [{ id: "document-hash" }] }));
+    const client = new Client({ name: "settlark-sdk-check", version: "1" });
+    try {
+      await client.connect(transport);
+      expect((await client.listTools()).tools.some((tool) => tool.name === "agent_pay_discover")).toBe(true);
+      expect(await client.callTool({ name: "agent_pay_discover", arguments: {} })).toMatchObject({ isError: false });
+      expect(await client.callTool({ name: "agent_pay_execute", arguments: {} })).toMatchObject({ isError: true });
+      expect(methods).toEqual(["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call"]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("returns SIGNER_REQUIRED for hosted execute", async () => {
     const response = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "agent_pay_execute", arguments: {} } });
     const body = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
@@ -78,5 +104,27 @@ describe("hosted MCP", () => {
   it("rejects unknown methods", async () => {
     const response = await post({ jsonrpc: "2.0", id: 9, method: "secrets/dump" });
     expect(response.status).toBe(404);
+  });
+
+  it("validates envelopes before dispatch and authenticates the initialized notification", async () => {
+    for (const body of [null, [], { jsonrpc: "1.0", id: 1, method: "ping" }, { jsonrpc: "2.0", id: {}, method: "ping" }]) {
+      const reply = await post(body);
+      expect(reply.status).toBe(400);
+      expect((await reply.json()).error.code).toBe(-32600);
+    }
+    const notification = { jsonrpc: "2.0", method: "notifications/initialized" };
+    expect((await post(notification, { "content-type": "application/json" })).status).toBe(401);
+    expect((await post(notification)).status).toBe(202);
+  });
+
+  it("enforces bounded body, negotiated version and tool arguments", async () => {
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping", params: { data: "a".repeat(65_536) } })).status).toBe(413);
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    expect((await post(ping, { ...auth, accept: "text/event-stream" })).status).toBe(406);
+    expect((await post(ping, { ...auth, "content-type": "text/plain" })).status).toBe(415);
+    expect((await post(ping, { ...auth, "mcp-protocol-version": "unsupported" })).status).toBe(400);
+    const response = await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "agent_pay_prepare", arguments: [] } });
+    expect((await response.json()).error.code).toBe(-32602);
+    expect(handleAgentPay).not.toHaveBeenCalled();
   });
 });
