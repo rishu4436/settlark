@@ -1,16 +1,11 @@
-import { lookup } from "node:dns/promises";
-import { assertPublicDestination, signWebhook } from "@settlark/core";
+import { postDestination } from "@settlark/agent";
+import { signWebhook } from "@settlark/core";
 import { toJson, type Sql } from "./db.js";
 import { decryptSecret } from "./crypto.js";
 import type { Env } from "./env.js";
 import { PermanentJobError } from "./errors.js";
 import type { JobRow } from "./jobs.js";
 import { enqueueJob, jobPayload } from "./jobs.js";
-
-async function resolveHost(host: string): Promise<string[]> {
-  const records = await lookup(host, { all: true, verbatim: true });
-  return records.map((record) => record.address);
-}
 
 export async function queueOrgWebhook(sql: Sql, orgId: string, eventId: string, body: Record<string, unknown>): Promise<void> {
   const endpoints = await sql<{ id: string; events: string }[]>`
@@ -59,13 +54,11 @@ export async function handleWebhook(sql: Sql, env: Env, job: JobRow): Promise<st
   if (!delivery.active) return "endpoint inactive";
   if (!env.encryptionKey) throw new Error("ENCRYPTION_KEY is not configured");
   const secret = decryptSecret(env.encryptionKey, delivery.secret_cipher);
-  const url = await assertPublicDestination(delivery.url, resolveHost, env.webhookAllowLoopback);
   const rawBody = JSON.stringify(delivery.payload ?? {});
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = signWebhook(secret, timestamp, rawBody);
-  const response = await fetch(url, {
-    method: "POST",
-    redirect: "manual",
+  const response = await postDestination(delivery.url, {
+    allowLoopback: env.webhookAllowLoopback, timeoutMs: 10_000, maxBytes: 0,
     headers: {
       "content-type": "application/json",
       "x-settlark-timestamp": String(timestamp),
@@ -73,7 +66,6 @@ export async function handleWebhook(sql: Sql, env: Env, job: JobRow): Promise<st
       "x-settlark-event": delivery.event_id,
     },
     body: rawBody,
-    signal: AbortSignal.timeout(10_000),
   });
   if (response.status >= 300 && response.status < 400) throw new Error("webhook redirect was not followed");
   if (response.status < 200 || response.status >= 300) {

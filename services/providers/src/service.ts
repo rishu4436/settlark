@@ -168,12 +168,14 @@ export function providerHandler(provider: Provider): (request: IncomingMessage, 
  * Serves several providers on one port, each under its own path prefix (e.g. /fx-primary/quote).
  * Used for hosting where one public origin is available; GET /health reports all mounts.
  */
-export function serveProviders(mounts: Record<string, Provider>, port = 0, host = "127.0.0.1", extra?: (path: string) => unknown): Promise<{ server: Server; url: string }> {
+export function serveProviders(mounts: Record<string, Provider>, port = 0, host = "127.0.0.1", extra?: (path: string) => { ready: boolean; worker: unknown }): Promise<{ server: Server; url: string }> {
   const handlers = Object.fromEntries(Object.entries(mounts).map(([prefix, provider]) => [prefix, providerHandler(provider)]));
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     if (request.method === "GET" && (path === "/" || path === "/health")) {
-      return send(response, 200, { ok: true, providers: Object.keys(mounts), note: NOTE, ...(extra ? { runtime: extra(path) } : {}) });
+      const runtime = extra?.(path);
+      const ok = runtime?.ready ?? true;
+      return send(response, path === "/health" && !ok ? 503 : 200, { ok, providers: Object.keys(mounts), note: NOTE, ...(runtime ? { runtime } : {}) });
     }
     const [, prefix, ...rest] = path.split("/");
     const handler = prefix ? handlers[prefix] : undefined;

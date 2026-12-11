@@ -70,11 +70,13 @@ describe("demo providers", () => {
     expect(outputHashOf(r)).toMatch(/^0x[0-9a-f]{64}$/);
   });
   it("mounts several providers under path prefixes on one port (hosted mode)", async () => {
-    const { server, url } = await serveProviders({ "fx-primary": market }, 0, "127.0.0.1", () => ({ worker: "starting" }));
+    const { server, url } = await serveProviders({ "fx-primary": market }, 0, "127.0.0.1", () => ({ ready: false, worker: "starting" }));
     servers.push(server);
-    const health = (await (await fetch(`${url}/health`)).json()) as any;
+    const response = await fetch(`${url}/health`);
+    const health = (await response.json()) as any;
+    expect(response.status).toBe(503);
     expect(health.providers).toEqual(["fx-primary"]);
-    expect(health.runtime).toEqual({ worker: "starting" });
+    expect(health.runtime).toEqual({ ready: false, worker: "starting" });
     expect((await fetch(`${url}/fx-primary/health`)).status).toBe(200);
     expect((await fetch(`${url}/unknown/quote`, { method: "POST", body: "{}" })).status).toBe(404);
     const quote = (await (await fetch(`${url}/fx-primary/quote`, { method: "POST", body: JSON.stringify({ requestId: "r9", nodeId: "market", workflowHash: WF }) })).json()) as any;

@@ -8,6 +8,11 @@ describe("httpTransport", () => {
   const server = createServer((req, res) => {
     seen.push(req.url ?? "");
     res.writeHead(200, { "content-type": "application/json" });
+    if (req.url === "/large/quote") {
+      res.write("a".repeat(64));
+      res.end("b".repeat(64));
+      return;
+    }
     res.end(JSON.stringify({ ok: true }));
   });
   afterAll(() => server.close());
@@ -19,5 +24,13 @@ describe("httpTransport", () => {
     await transport.post(`http://127.0.0.1:${port}/fx-primary`, "/quote", {});
     await transport.post(`http://127.0.0.1:${port}`, "/execute", {});
     expect(seen).toEqual(["/fx-primary/quote", "/execute"]);
+  });
+
+  it("stops reading a streamed provider response when it exceeds the limit", async () => {
+    const { port } = server.address() as AddressInfo;
+    const transport = httpTransport({ allowLoopback: true, maxBytes: 96 });
+    await expect(transport.post(`http://localhost:${port}/large`, "/quote", {})).rejects.toMatchObject({
+      message: "provider response too large", retryable: false,
+    });
   });
 });

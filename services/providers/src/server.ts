@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { workerReadiness } from "./runtime-health.js";
 import { createProvider, serveProvider, serveProviders, type Provider } from "./service.js";
 import { fixtureFx, liveFx, marketHandler, reportHandler, statsHandler } from "./handlers.js";
 
@@ -55,11 +56,11 @@ for (const spec of specs) {
 if (hostedPort) {
   const statusFile = process.env.WORKER_STATUS_FILE?.trim();
   const workerStatus = () => {
-    if (!statusFile) return null;
+    if (!statusFile) return { ready: false, worker: { state: "unconfigured" } };
     try {
-      return { worker: JSON.parse(readFileSync(statusFile, "utf8")) as unknown };
+      return workerReadiness(JSON.parse(readFileSync(statusFile, "utf8")) as unknown);
     } catch {
-      return { worker: "starting" };
+      return { ready: false, worker: { state: "starting" } };
     }
   };
   const { url } = await serveProviders(mounts, Number(hostedPort), process.env.HOST?.trim() || "0.0.0.0", workerStatus);

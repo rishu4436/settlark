@@ -63,7 +63,13 @@ async function cycle(sql: ReturnType<typeof getSql>, cycleNo: number): Promise<v
       clearInterval(timer);
     }
   }
-  writeStatus({ ok: !indexed.report.error, cycle: cycleNo, head: head?.toString() ?? null, applied, indexerError: indexed.report.error ?? null, leasedJob: job ? job.type : null, deadJobs: recovery?.deadTotal ?? null, requeuedJobs: recovery?.requeued ?? 0 });
+  const checkpoints = indexed.report.contracts;
+  const indexerLag = checkpoints.length && checkpoints.every((entry) => entry.head !== null && entry.lastBlock !== null)
+    ? Math.max(0, ...checkpoints.map((entry) => entry.head! - entry.lastBlock!)) : null;
+  writeStatus({
+    ok: !indexed.report.error, cycle: cycleNo, head: head?.toString() ?? null, applied, indexerLag,
+    deadJobs: recovery?.deadTotal ?? null, requeuedJobs: recovery?.requeued ?? 0,
+  });
   log("health", {
     cycle: cycleNo,
     chainId: env.chainId,
