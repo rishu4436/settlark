@@ -8,12 +8,14 @@ import {
   sha256Hex,
   SettlementError,
   validateOutput,
+  verifyQuote,
   verifyReceipt,
   type FundedTerms,
   type QuoteBody,
   type SignedQuote,
   type SignedReceipt,
   type WorkflowGraph,
+  type WorkflowNode,
 } from "@settlark/core";
 import { toJson, type Sql } from "../db.js";
 import { PermanentJobError } from "../errors.js";
@@ -133,13 +135,28 @@ async function updateStep(sql: Sql, id: string, patch: Partial<{ status: string;
 
 type Attempt = { ok: true; output: unknown; receipt: SignedReceipt; quote: QuoteBody } | { ok: false; reason: string; retryable: boolean };
 
-async function attempt(deps: ExecutorDeps, order: ExecOrderRow, plan: StoredPlan, quote: QuoteBody, inputs: Record<string, unknown>): Promise<Attempt> {
+async function attempt(deps: ExecutorDeps, order: ExecOrderRow, plan: StoredPlan, node: WorkflowNode, quote: QuoteBody, inputs: Record<string, unknown>): Promise<Attempt> {
   const provider = await deps.provider(quote.providerId);
   if (!provider || !provider.active) return { ok: false, reason: "provider is not active", retryable: false };
-  if (provider.payoutAddress.toLowerCase() !== quote.recipient.toLowerCase()) return { ok: false, reason: "provider payout address changed since quoting", retryable: false };
   const signature = plan.signatures[quote.nonce];
   if (!signature) return { ok: false, reason: "plan has no signature for quote", retryable: false };
   const signed: SignedQuote = { body: quote, signature };
+  const eligibility = verifyQuote(signed, {
+    secret: provider.secret,
+    providerId: provider.id,
+    registeredRecipient: provider.payoutAddress,
+    requestId: quote.requestId,
+    nodeId: node.id,
+    workflowHash: plan.workflowHash,
+    serviceType: node.serviceType!,
+    outputSchema: node.outputSchema!,
+    now: (deps.nowMs ?? Date.now)(),
+  });
+  if (!eligibility.ok) return { ok: false, reason: `quote rejected: ${eligibility.reason}`, retryable: false };
+  const amount = BigInt(eligibility.quote.amount);
+  if (amount > BigInt(plan.maxPerAction) || (node.costCap !== undefined && amount > BigInt(node.costCap))) {
+    return { ok: false, reason: "quote exceeds the accepted cost limit", retryable: false };
+  }
   let response: unknown;
   try {
     response = await deps.transport.post(provider.endpoint, "/execute", { quote: signed, orderId: order.order_key, inputs });
@@ -225,7 +242,7 @@ export async function executeOrder(deps: ExecutorDeps, order: ExecOrderRow): Pro
       let result: Attempt | null = null;
       let used = selection.primary;
       if (step.status !== "primary_failed") {
-        result = await attempt(deps, order, plan, selection.primary, inputs);
+        result = await attempt(deps, order, plan, node, selection.primary, inputs);
         const attempts = step.attempts + 1;
         if (!result.ok) {
           const exhausted = !result.retryable || attempts >= maxPrimary;
@@ -239,7 +256,7 @@ export async function executeOrder(deps: ExecutorDeps, order: ExecOrderRow): Pro
           return await failOrder(sql, order, `node ${node.id} failed and has no budget-safe fallback`);
         }
         used = selection.fallback;
-        result = await attempt(deps, order, plan, selection.fallback, inputs);
+        result = await attempt(deps, order, plan, node, selection.fallback, inputs);
         if (!result.ok) {
           await updateStep(sql, step.id, { status: "failed", detail: { fallbackError: result.reason } });
           if (result.retryable) throw new Error(`fallback for ${node.id}: ${result.reason} (will retry)`);

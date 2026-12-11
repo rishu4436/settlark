@@ -206,6 +206,29 @@ describe.runIf(ready)("flagship workflow on anvil + Postgres", () => {
     faults["fx-primary"] = "none";
   }, 120_000);
 
+  it("rechecks the fallback quote under the provider's current signing key before execution", async () => {
+    const { id } = await planAndFund("fallback-key-rotation");
+    const base = deps();
+    const backup = registry.find((provider) => provider.payoutAddress === payouts["fx-backup"])!;
+    const calls = providerCalls;
+    faults["fx-primary"] = "fail";
+    try {
+      const result = await executeOrder({
+        ...base,
+        maxPrimaryAttempts: 1,
+        provider: async (providerId) => {
+          const provider = await base.provider(providerId);
+          return provider?.id === backup.id ? { ...provider, secret: randomBytes(24).toString("hex") } : provider;
+        },
+      }, (await loadOrder(sql, id))!);
+      expect(result.state).toBe("failed");
+      expect(await status(id)).toBe("REFUND_PENDING");
+      expect(providerCalls - calls).toBe(1); // The primary was called. The invalid fallback was refused locally.
+    } finally {
+      faults["fx-primary"] = "none";
+    }
+  }, 120_000);
+
   it("fabricated delivery (receipt hash does not match output) fails safely; no settlement; payer refunds", async () => {
     faults.report = "wrong_hash";
     const { id, orderId } = await planAndFund("fake");
