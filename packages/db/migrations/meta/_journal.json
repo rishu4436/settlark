@@ -57,6 +57,27 @@
       "when": 1796930000000,
       "tag": "0007_agent_pay_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796940000000,
+      "tag": "0008_agent_pay_delivery_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796940000001,
+      "tag": "0009_studio_grant_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796940000002,
+      "tag": "0010_rewards_read_indexes",
+      "breakpoints": true
     }
   ]
 }

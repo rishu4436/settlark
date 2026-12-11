@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   numeric,
@@ -347,6 +348,14 @@ export const agentGrants = pgTable("agent_grants", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
+export const agentGrantReservations = pgTable("agent_grant_reservations", {
+  orderId: uuid("order_id").primaryKey().references(() => orders.id),
+  grantId: uuid("grant_id").notNull().references(() => agentGrants.id),
+  reservedAmount: money("reserved_amount").notNull(),
+  chargedAmount: money("charged_amount").notNull().default("0"),
+  status: text("status").notNull().default("reserved"),
+}, (t) => [index("agent_grant_reservations_capacity").on(t.grantId, t.status)]);
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -446,7 +455,12 @@ export const pointsLedger = pgTable(
     reason: text("reason").notNull().default(""),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("points_idempotency").on(t.idempotencyKey)],
+  (t) => [
+    uniqueIndex("points_idempotency").on(t.idempotencyKey),
+    index("points_season_rank").on(t.seasonId, t.status, t.userId),
+    index("points_user_history").on(t.userId, t.createdAt, t.id),
+    index("points_event_lookup").on(t.eventKey),
+  ],
 );
 
 export const referralCodes = pgTable("referral_codes", {
@@ -767,6 +781,12 @@ export const agentPayQuotes = pgTable("agent_pay_quotes", {
   resultHash: text("result_hash"),
   deliveredAt: ts("delivered_at"),
   deliveryError: text("delivery_error"),
+  deliveryLease: uuid("delivery_lease"),
+  deliveryAvailableAt: ts("delivery_available_at"),
+  deliveryAttempts: integer("delivery_attempts").notNull().default(0),
+  resultHashVersion: text("result_hash_version"),
+  candidateTxHash: text("candidate_tx_hash"),
+  candidateSubmittedAt: ts("candidate_submitted_at"),
 }, (t) => [
   uniqueIndex("agent_pay_quotes_idempotency").on(t.credentialId, t.idempotencyKey),
   uniqueIndex("agent_pay_quotes_payment_ref").on(t.chainId, t.vault, t.paymentRef),
