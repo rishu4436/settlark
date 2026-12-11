@@ -18,10 +18,10 @@
     "postgres": "3.4.7"
   },
   "devDependencies": {
+    "@types/node": "22.18.6",
     "drizzle-kit": "0.31.11",
     "tsx": "4.20.5",
     "typescript": "5.9.3",
-    "vitest": "3.2.4",
-    "@types/node": "22.18.6"
+    "vitest": "3.2.6"
   }
 }
