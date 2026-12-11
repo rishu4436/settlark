@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Figtree, Fraunces, Sora } from "next/font/google";
+import localFont from "next/font/local";
 import { headers } from "next/headers";
 import { cookieToInitialState } from "wagmi";
 import { TestnetBanner } from "@/components/banner";
@@ -7,25 +7,26 @@ import { Providers } from "@/components/providers";
 import { wagmiConfig } from "@/lib/wagmi";
 import "./globals.css";
 
-const display = Fraunces({
-  subsets: ["latin"],
+const display = localFont({
+  src: "./fonts/fraunces.woff2",
   display: "swap",
   variable: "--font-display",
-  weight: ["500", "600", "700"],
+  weight: "500 700",
+  adjustFontFallback: "Times New Roman",
 });
 
-const sans = Figtree({
-  subsets: ["latin"],
+const sans = localFont({
+  src: "./fonts/figtree.woff2",
   display: "swap",
   variable: "--font-sans",
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
 });
 
-const brand = Sora({
-  subsets: ["latin"],
+const brand = localFont({
+  src: "./fonts/sora.woff2",
   display: "swap",
   variable: "--font-brand",
-  weight: ["700"],
+  weight: "700",
 });
 
 export const metadata: Metadata = {
