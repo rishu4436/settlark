@@ -249,13 +249,13 @@ export async function handleRest(request: Request, path: string[], method: strin
   if (method === "GET" && route === "store") {
     const session = await requireUser(request);
     const membership = await orgFor(request, session.userId, "org.read");
-    const rows = await database().select().from(schema.products).where(eq(schema.products.orgId, membership.orgId));
+    const rows = await database().select().from(schema.products).where(and(eq(schema.products.orgId, membership.orgId), eq(schema.products.merchantListing, false)));
     return json({ products: rows });
   }
 
   if (method === "GET" && path[0] === "public" && path[1] === "store" && path[2]) {
     await rateLimit(request, "public.read");
-    const rows = await database().select().from(schema.products).where(and(eq(schema.products.slug, path[2]), eq(schema.products.active, true)));
+    const rows = await database().select().from(schema.products).where(and(eq(schema.products.slug, path[2]), eq(schema.products.active, true), eq(schema.products.merchantListing, false)));
     const ids = rows.map((row) => row.id);
     const linked = ids.length
       ? await database().select().from(schema.checkouts).where(inArray(schema.checkouts.productId, ids))

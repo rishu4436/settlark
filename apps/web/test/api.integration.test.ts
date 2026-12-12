@@ -41,7 +41,7 @@ async function call(actor: Actor | null, method: string, route: string, body?: u
   if (body !== undefined) headers.set("content-type", "application/json");
   const request = new Request(`${ORIGIN}/api/v1/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   try {
-    const response = await handleApi(request, route.split("/"));
+    const response = await handleApi(request, route.split("?")[0]!.split("/"));
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   } catch (error) {
     if (error instanceof HttpError) return { status: error.status, body: { error: error.message, code: error.code } as Record<string, any> };
@@ -103,6 +103,58 @@ describe.skipIf(!enabled)("web API (real handler + Postgres)", () => {
     await member(orgA, multi, "finance");
     await member(orgB, multi, "finance");
   }, 60_000);
+
+  it("publishes a tenant-owned catalogue and limits Telegram to public physical products", async () => {
+    const store = { name: "Alice Shop", slug: "alice-shop", description: "Handmade goods", telegramEnabled: true };
+    const product = { name: "Notebook", description: "", kind: "physical", price: "2.5" };
+    expect((await call(viewer, "POST", "merchant-store", store)).status).toBe(403);
+    expect((await call(alice, "POST", "merchant-store", store)).status).toBe(201);
+    expect((await call(bob, "POST", "merchant-store", store)).status).toBe(409);
+    expect((await call(bob, "POST", "merchant-store", { ...store, slug: "other-shop" })).status).toBe(201);
+    expect((await call(alice, "POST", "merchant-store/products", { ...product, price: "0" })).status).toBe(400);
+    const added = await call(alice, "POST", "merchant-store/products", product);
+    const digital = await call(alice, "POST", "merchant-store/products", { ...product, name: "Digital planner", kind: "digital" });
+    expect(added.status).toBe(201);
+    expect(digital.status).toBe(201);
+    expect((await call(null, "GET", "public/merchant-store/alice-shop")).body.products).toEqual([]);
+    expect((await call(bob, "PATCH", `merchant-store/products/${added.body.id}`, { active: true })).status).toBe(404);
+    for (const { body } of [added, digital]) {
+      expect((await call(alice, "PATCH", `merchant-store/products/${body.id}`, { active: true })).status).toBe(200);
+    }
+    const available = await call(null, "GET", "public/merchant-store/alice-shop");
+    expect(available.body.products).toHaveLength(2);
+    expect(available.body.store).not.toHaveProperty("orgId");
+    expect((await call(null, "GET", "public/store/alice-shop")).body.products).toEqual([]);
+    expect((await call(null, "GET", "public/merchant-store/alice-shop?channel=telegram")).body.products).toEqual([
+      expect.objectContaining({ name: "Notebook", price: "2500000", payPath: null }),
+    ]);
+
+    const secret = randomBytes(32).toString("base64url");
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "SettlarkFixtureBot");
+    vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", secret);
+    vi.stubEnv("APP_ORIGIN", "https://shop.example.test");
+    try {
+      const { handleTelegramStore } = await import("../src/server/telegram-store");
+      const webhook = (header: string, chatType = "private") => handleTelegramStore(new Request("https://shop.example.test/api/telegram/store", {
+        method: "POST",
+        headers: { "x-telegram-bot-api-secret-token": header, "content-type": "application/json" },
+        body: JSON.stringify({ update_id: 1, message: { text: "/start alice-shop", chat: { id: 42, type: chatType } } }),
+      }));
+      expect((await webhook("wrong")).status).toBe(401);
+      expect(await (await webhook(secret, "group")).json()).toEqual({ ok: true });
+      const reply = await (await webhook(secret)).json();
+      expect(reply).toMatchObject({ method: "sendMessage", chat_id: 42 });
+      expect(reply.text).toContain("Notebook");
+      expect(reply.text).not.toContain("Digital planner");
+      expect(reply.reply_markup.inline_keyboard[0][0].url).toBe("https://shop.example.test/shops/alice-shop?channel=telegram");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect((await call(alice, "PATCH", `merchant-store/products/${added.body.id}`, { active: false })).status).toBe(200);
+    expect((await call(null, "GET", "public/merchant-store/alice-shop?channel=telegram")).body.products).toEqual([]);
+    expect((await call(alice, "PATCH", "merchant-store", { ...store, telegramEnabled: false })).status).toBe(200);
+    expect((await call(null, "GET", "public/merchant-store/alice-shop?channel=telegram")).status).toBe(404);
+  });
 
   it("returns the same not-found response for malformed and unknown public claim IDs", async () => {
     const malformed = await call(null, "GET", "public/claims/smoke-id");

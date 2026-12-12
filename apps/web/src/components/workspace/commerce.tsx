@@ -208,7 +208,7 @@ export function CheckoutSection() {
               amount={String(checkout.amount)}
               recipient={String(checkout.recipient)}
               checkoutAddress={config.data?.contracts.checkout ?? null}
-              defaultExpiry={typeof checkout.expiresAt === "string" ? checkout.expiresAt.slice(0, 16) : null}
+              defaultExpiry={typeof checkout.expiresAt === "string" ? checkout.expiresAt : null}
             />
           </div>
         ) : null}

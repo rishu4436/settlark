@@ -12,6 +12,7 @@ import { CheckoutSection, ClaimsSection, InvoicesSection, StoreSection } from ".
 import { Overview, PayrollSection, SecuritySection, TransactionsSection, WalletSection } from "./finance";
 import { ConnectionsSection, DevelopersSection, InviteSection, LeaderboardsSection, NotificationsSection, PartnersSection, RewardsSection, SettingsSection } from "./account";
 import { WorkflowsSection } from "@/components/workflow-studio";
+import { MerchantStoreSection } from "./merchant-store";
 
 const PAGES: Record<string, () => ReactElement> = {
   overview: Overview,
@@ -19,6 +20,7 @@ const PAGES: Record<string, () => ReactElement> = {
   transactions: TransactionsSection,
   invoices: InvoicesSection,
   checkout: CheckoutSection,
+  "merchant-store": MerchantStoreSection,
   storefront: StoreSection,
   claims: ClaimsSection,
   payroll: PayrollSection,

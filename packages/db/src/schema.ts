@@ -130,6 +130,14 @@ export const workflowVersions = pgTable(
   (t) => [uniqueIndex("workflow_versions_wf_version").on(t.workflowId, t.version)],
 );
 
+export const merchantStores = pgTable("merchant_stores", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  telegramEnabled: boolean("telegram_enabled").notNull().default(false),
+});
+
 export const products = pgTable("products", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull().references(() => organizations.id),
@@ -139,6 +147,7 @@ export const products = pgTable("products", {
   kind: text("kind").notNull(),
   workflowId: uuid("workflow_id").references(() => workflows.id),
   active: boolean("active").notNull().default(true),
+  merchantListing: boolean("merchant_listing").notNull().default(false),
   slug: text("slug").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
@@ -205,6 +214,7 @@ export const checkouts = pgTable("checkouts", {
   chainId: integer("chain_id").notNull(),
   status: text("status").notNull().default("open"),
   expiresAt: ts("expires_at").notNull(),
+  merchantAvailableUntil: ts("merchant_available_until"),
   successUrl: text("success_url"),
   paymentId: text("payment_id"),
   paymentRef: text("payment_ref"),

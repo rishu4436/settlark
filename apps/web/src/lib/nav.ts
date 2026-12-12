@@ -14,6 +14,7 @@ export const GROUPS = [
     items: [
       ["invoices", "Invoices"],
       ["checkout", "Checkout"],
+      ["merchant-store", "Merchant store"],
       ["storefront", "Storefront"],
       ["claims", "Claims"],
     ],

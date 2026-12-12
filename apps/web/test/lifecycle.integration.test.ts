@@ -143,6 +143,36 @@ describe.skipIf(!enabled)("invoice lifecycle on chain (anvil + Postgres)", () =>
     return hash;
   }
 
+  it("lists a registered merchant checkout and removes it after canonical payment", async () => {
+    expect((await call(merchant, "POST", "org", { name: "Lifecycle merchant" })).status).toBe(200);
+    expect((await call(merchant, "POST", "merchant-store", {
+      name: "Lifecycle shop", slug: "lifecycle-shop", telegramEnabled: true,
+    })).status).toBe(201);
+    const item = await call(merchant, "POST", "merchant-store/products", { name: "Poster", kind: "physical", price: "0.02" });
+    expect(item.status).toBe(201);
+    const issued = await call(merchant, "POST", "checkouts", { amount: "0.02", recipient: merchant.address });
+    expect(issued.status).toBe(200);
+    const row = issued.body.checkout;
+    const link = `merchant-store/products/${item.body.id}/checkout`;
+    expect((await call(merchant, "POST", link, { checkout: issued.body.path })).status).toBe(409);
+    const displayExpiry = Math.floor(Date.parse(row.expiresAt) / 1000) - 60;
+    const registration = await send(merchant.address, "create", [row.paymentRef, OPEN, BigInt(row.amount), BigInt(displayExpiry), row.termsHash]);
+    expect((await anvil.publicClient.waitForTransactionReceipt({ hash: registration })).status).toBe("success");
+    expect((await call(merchant, "POST", link, { checkout: issued.body.path })).status).toBe(200);
+    expect((await call(merchant, "GET", "merchant-store")).body.products[0].payPath).toBe(issued.body.path);
+    const [stored] = await sql<{ merchant_available_until: Date }[]>`select merchant_available_until from checkouts where id = ${row.id}`;
+    expect(stored!.merchant_available_until.getTime()).toBe(displayExpiry * 1000);
+    expect((await call(merchant, "PATCH", `merchant-store/products/${item.body.id}`, { active: true })).status).toBe(200);
+    const publicRoute = "public/merchant-store/lifecycle-shop?channel=telegram";
+    expect((await call(null, "GET", publicRoute)).body.products[0].payPath).toBe(issued.body.path);
+    const hash = await send(payer.address, "pay", [row.paymentId, merchant.address, BigInt(row.amount), row.termsHash]);
+    expect((await anvil.publicClient.waitForTransactionReceipt({ hash })).status).toBe("success");
+    await mine();
+    const confirmed = await call(payer, "POST", "payments/confirm", { kind: "checkout", id: row.id, txHash: hash });
+    expect(confirmed.body.status).toBe("confirmed");
+    expect((await call(null, "GET", publicRoute)).body.products[0].payPath).toBeNull();
+  });
+
   it("creates drafts idempotently and hides them from the payer until the chain has the terms", async () => {
     const key = `k-${randomBytes(8).toString("hex")}`;
     const a = await call(merchant, "POST", "invoices/send", { to: "@lc_payer", lines: LINES, idempotencyKey: key });

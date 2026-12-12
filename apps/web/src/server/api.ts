@@ -31,6 +31,7 @@ import { getDb, schema } from "@settlark/db";
 import { randomToken, sha256, signValue, safeEqual } from "./crypto";
 import { HttpError, json, optionalText, readJson, textField } from "./http";
 import { handleRest } from "./rest";
+import { handleMerchantStore } from "./merchant-store";
 import { appOrigin, handlesFor, handleWallet, identitiesFor, onchainView, publishExpiryOf, sessionWallet } from "./wallet";
 import { cancelDraft, checkoutClient, markPaymentSubmitted, syncInvoice } from "./invoice-lifecycle";
 import { databaseReady } from "./ready";
@@ -791,6 +792,9 @@ export async function handleApi(request: Request, path: string[]): Promise<Respo
 
   const wallet = await handleWallet(request, path, method, route);
   if (wallet) return wallet;
+  if (path[0] === "merchant-store" || (path[0] === "public" && path[1] === "merchant-store")) {
+    return handleMerchantStore(request, path, method);
+  }
   return handleRest(request, path, method, route);
 }
 

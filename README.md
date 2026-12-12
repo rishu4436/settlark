@@ -8,6 +8,8 @@ fallback, the customer funds an on-chain escrow with exact terms and per-recipie
 verifies signed receipts and output schemas, and settles providers, the platform fee and the merchant net in one
 atomic transaction — or the customer is refunded. Points and referrals are application records, not a token.
 
+Run a public catalogue and share its physical products through Telegram from [Studio → Merchant store](docs/MERCHANT_STORE.md).
+
 ## Status (10 December 2026)
 
 - **Local / fork verified.** See `docs/EVIDENCE.md`, `docs/BUILD_STATUS.md`, `docs/REMEDIATION.md`.
