@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 
 const base = (process.env.SMOKE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const APP_ROUTES = ["/app", "/app/invoices", "/app/invoices?tab=received", "/app/invoices/new", "/app/invoices/new?mode=link", "/app/activity", "/app/links", "/app/people", "/app/settings", "/app/agent-pay"];
-const routes = ["/", "/how-it-works", "/use-cases", "/security", "/pricing", "/developers", "/rewards-program", "/faq", "/sign-in", ...APP_ROUTES, "/studio", "/studio/payroll", "/studio/invoices", "/dev/outbox", "/pay/smoke-token", "/invoice/smoke-token", "/claim/smoke-id", "/s/smoke-store", "/does-not-exist"];
+const routes = ["/", "/how-it-works", "/use-cases", "/security", "/pricing", "/developers", "/rewards-program", "/faq", "/sign-in", ...APP_ROUTES, "/studio", "/studio/merchant-store", "/studio/tools", "/studio/payroll", "/studio/invoices", "/dev/outbox", "/pay/smoke-token", "/invoice/smoke-token", "/claim/smoke-id", "/s/smoke-store", "/does-not-exist"];
 // SMOKE_SIGNIN=1: also sign in with a throwaway random wallet (SIWE from Node; the key never leaves this process and holds
 // no funds) and visit every /app route signed in. Needs a server with a database.
 const signedIn = process.env.SMOKE_SIGNIN === "1";

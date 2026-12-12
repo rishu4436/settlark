@@ -20,6 +20,8 @@ export function RegisterPayment({
   checkoutAddress,
   defaultExpiry,
   onRegistered,
+  compact = false,
+  onBusyChange,
 }: {
   paymentId: string;
   paymentRef: string | null;
@@ -30,6 +32,8 @@ export function RegisterPayment({
   defaultExpiry?: string | null;
   /** Called after a successful create receipt (e.g. to have SETTLARK read the terms back and mark it issued). */
   onRegistered?: (txHash: string) => void;
+  compact?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const config = useAppConfig();
   const { address, isConnected } = useAccount();
@@ -57,21 +61,22 @@ export function RegisterPayment({
       setPhase("failed");
       return;
     }
-    const expirySeconds = BigInt(Math.floor(new Date(expiry).getTime() / 1000));
-    if (expirySeconds <= BigInt(Math.floor(Date.now() / 1000))) {
+    const expirySeconds = Math.floor(new Date(expiry).getTime() / 1000);
+    if (!Number.isSafeInteger(expirySeconds) || expirySeconds <= Math.floor(Date.now() / 1000)) {
       setError("Expiry must be in the future");
       setPhase("failed");
       return;
     }
     setError(null);
     try {
+      onBusyChange?.(true);
       setPhase("awaiting_signature");
       setDetail("Sign create. The contract records your wallet as the merchant.");
       const tx = await writeContract(wagmiConfig, {
         address: checkout,
         abi: checkoutAbi,
         functionName: "create",
-        args: [ref, OPEN_PAYER, BigInt(amount), expirySeconds, terms],
+        args: [ref, OPEN_PAYER, BigInt(amount), BigInt(expirySeconds), terms],
         chainId: knownChainId(target),
       });
       setHash(tx);
@@ -83,21 +88,24 @@ export function RegisterPayment({
         setDetail("The receipt was not successful.");
         return;
       }
-      setPhase("idle");
-      setDetail("The checkout contract accepted the registration. This is not a payment confirmation.");
+      setPhase("confirmed");
+      setDetail("Checkout registered.");
       onRegistered?.(tx);
     } catch (reason) {
       setPhase("failed");
       const message = errorText(reason);
       setDetail(message);
       setError(message);
+    } finally {
+      onBusyChange?.(false);
     }
   }
 
   return (
     <section className="grid gap-3 rounded-2xl border border-line p-4">
-      <h3 className="font-display text-2xl">Register on the checkout contract</h3>
-      <PhaseRail phase={phaseShown} detail={detail} />
+      {compact ? <p className="text-sm text-muted" role="status">{detail || "Confirm the registration in your wallet to link this checkout."}</p> : (
+        <><h3 className="font-display text-2xl">Register on the checkout contract</h3><PhaseRail phase={phaseShown} detail={detail} /></>
+      )}
       {hash ? <TxLink hash={hash} chainId={target} /> : null}
       {!checkout ? <p className="text-sm text-danger">Contract not deployed</p> : null}
       {checkout && isConnected && !sameRecipient ? (
@@ -111,8 +119,8 @@ export function RegisterPayment({
       {wrongChain ? <ChainPanel targetChainId={target} /> : null}
       {!isConnected ? <p className="text-sm">Disconnected. Connect the recipient wallet before registering.</p> : null}
       {error ? <Alert>{error}</Alert> : null}
-      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "submitted" || phase === "awaiting_signature"} onClick={() => void register()}>
-        Register payment
+      <Button disabled={!checkout || !isConnected || wrongChain || !sameRecipient || phase === "confirmed" || phase === "awaiting_signature" || phase === "submitted"} loading={phase === "submitted" || phase === "awaiting_signature"} onClick={() => void register()}>
+        {compact ? "Register in wallet" : "Register payment"}
       </Button>
     </section>
   );

@@ -4,9 +4,11 @@ Open **Studio → Merchant store** to name a shop and reserve its address at `/s
 
 ## Attach a checkout
 
-1. In **Studio → Checkout**, create a checkout for the exact product price and register it on Aevum with the merchant wallet.
-2. Copy its `/pay/…` path. Open the product’s **Link checkout** form and paste the path.
-3. SETTLARK checks that the checkout belongs to the same workspace and matches the registered amount, payee and terms. Buyers open the existing wallet checkout. A linked checkout is visible until its application or on-chain expiry, whichever comes first. After payment confirms, the catalogue uses the next eligible link if one is available.
+1. Open **Set up checkout** on a product. Connect the verified wallet that should receive the payment.
+2. Select **Prepare checkout**, then register it in your wallet. Studio uses the product price and links the checkout after the registration confirms.
+3. To attach a checkout you already registered, choose **Use an existing link** and paste its `/pay/…` path.
+
+SETTLARK checks that the checkout belongs to the same workspace and matches the registered amount, payee and terms. Buyers open the existing wallet checkout. A linked checkout is visible until its application or on-chain expiry, whichever comes first. After payment confirms, the catalogue uses the next eligible link if one is available.
 
 The underlying contract accepts one payment per checkout. Register more links for additional purchases. Hiding a product removes it from the shop and bot. A previously shared, registered checkout remains payable under its on-chain terms until paid, cancelled, or expired. Delivery, inventory and shipping are handled by the merchant. The store uses Aevum testnet tUSD8.
 

@@ -21,6 +21,7 @@ export const APP_NAV = [
   { href: "/app/invoices", label: "Invoices", icon: FileText },
   { href: "/app/activity", label: "Activity", icon: Activity },
   { href: "/app/links", label: "Pay links", icon: Link2 },
+  { href: "/studio", label: "Studio", icon: Wrench },
   { href: "/app/pay-later", label: "Pay later", icon: Clock, soon: true },
   { href: "/app/crypto-card", label: "Crypto card", icon: CreditCard, soon: true },
   { href: "/app/agent-pay", label: "Agent Pay", icon: ShieldCheck },
@@ -97,9 +98,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="mt-auto grid gap-2 border-t border-line pt-4 text-sm">
-          <Link href="/studio" className="nav-link">
-            <Wrench aria-hidden className="h-4 w-4" /> Advanced tools
-          </Link>
           <div className="flex items-center justify-between gap-2">
             <ThemeToggle />
             <button type="button" className="btn btn-ghost btn-small" onClick={() => void signOut()}>

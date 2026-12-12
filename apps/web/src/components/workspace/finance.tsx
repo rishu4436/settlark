@@ -1,89 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useAccount, useBalance, useChainId, useDisconnect, useReadContract } from "wagmi";
 import { WalletPicker } from "@/components/wallet-picker";
 import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { batchAbi, erc20Abi } from "@settlark/chain";
 import { asAddress } from "@/lib/address";
 import { api, errorText } from "@/lib/http";
-import { csvCell, formatTokenAmount, formatWhen, parseTokenAmount, shortAddress } from "@/lib/money";
+import { csvCell, formatTokenAmount, parseTokenAmount, shortAddress } from "@/lib/money";
 import { useApiQuery, useAppConfig, useMe } from "@/lib/queries";
-import type { InvoiceRow } from "@/lib/types";
 import { knownChainId, wagmiConfig } from "@/lib/wagmi";
 import { ChainPanel } from "@/components/chain-panel";
 import { Alert, Button, CopyButton, EmptyState, ErrorState, Field, LoadingBlock, Money, PhaseRail, QueryState, TxLink, type WalletPhase } from "@/components/ui";
-
-type Order = { id: string; status: string; ledger: string; gross: string; createdAt?: string };
-type Note = { id: string; title: string; body: string; createdAt?: string; readAt?: string | null };
-
-export function Overview() {
-  const me = useMe();
-  const signedIn = Boolean(me.data?.user);
-  const invoices = useApiQuery<{ invoices: InvoiceRow[] }>(["invoices"], "/api/v1/invoices", signedIn);
-  const orders = useApiQuery<{ orders: Order[] }>(["orders"], "/api/v1/orders", signedIn);
-  const notes = useApiQuery<{ notifications: Note[] }>(["notifications"], "/api/v1/notifications", signedIn);
-  if (me.isLoading) return <LoadingBlock />;
-  if (me.isError) return <ErrorState message={errorText(me.error)} onRetry={() => void me.refetch()} />;
-  if (!me.data?.user) {
-    return (
-      <EmptyState title="Sign in required" body="The workspace reads your session from SETTLARK. It does not invent an account." action={<Link href="/sign-in" className="btn btn-primary">Sign in</Link>} />
-    );
-  }
-  const org = me.data.organization;
-  return (
-    <div className="grid gap-6">
-      <section>
-        <h2 className="font-display text-4xl">{me.data.user.displayName || "Account"}</h2>
-        <p className="mt-2 text-sm text-muted">{org ? `${org.name} · ${me.data.membership?.role ?? "member"}` : "No organization yet. Create one in Settings."}</p>
-      </section>
-      <Panel title="Invoices" query={invoices} empty="No invoices in this workspace.">
-        <ul className="grid gap-2 text-sm">
-          {invoices.data?.invoices.slice(0, 5).map((row) => (
-            <li key={row.id} className="flex justify-between gap-3">
-              <span>{row.number}</span>
-              <span><Money base={row.amount} /> · {row.status}</span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
-      <Panel title="Orders" query={orders} empty="No orders in this workspace.">
-        <ul className="grid gap-2 text-sm">
-          {orders.data?.orders.slice(0, 5).map((row) => (
-            <li key={row.id} className="flex justify-between gap-3">
-              <span>{row.status}</span>
-              <span>{row.ledger} · <Money base={row.gross} /></span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
-      <Panel title="Notifications" query={notes} empty="No notifications.">
-        <ul className="grid gap-2 text-sm">
-          {notes.data?.notifications.slice(0, 5).map((row) => (
-            <li key={row.id}>
-              <span className="font-medium">{row.title}</span>
-              <span className="text-muted"> · {formatWhen(row.createdAt)}</span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
-    </div>
-  );
-}
-
-function Panel({ title, query, empty, children }: { title: string; query: { isLoading: boolean; isError: boolean; error: unknown; refetch: () => void; data?: unknown }; empty: string; children: ReactNode }) {
-  return (
-    <section className="card p-4">
-      <h3 className="font-display text-2xl">{title}</h3>
-      <div className="mt-3">
-        <QueryState loading={query.isLoading} error={query.isError ? query.error : null} onRetry={() => void query.refetch()} isEmpty={false}>
-          {query.data ? children : <EmptyState title="Nothing yet" body={empty} />}
-        </QueryState>
-      </div>
-    </section>
-  );
-}
 
 export function WalletSection() {
   const config = useAppConfig();

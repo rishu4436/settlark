@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/components/workspace/studio.css";
 import { notFound } from "next/navigation";
 import { Workspace } from "@/components/workspace/shell";
 import { isSection, sectionLabel } from "@/lib/nav";

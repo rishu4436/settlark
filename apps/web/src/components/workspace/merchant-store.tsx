@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowUpRight, Package, Plus, Radio, Settings, Store } from "lucide-react";
 import { formatTokenAmount } from "@/lib/money";
 import { Alert, Button, CopyButton, EmptyState, ErrorState, Field, LoadingBlock, Money } from "@/components/ui";
 import { api, errorText } from "@/lib/http";
 import { shopPath, type StoreCatalog, type StoreDetails, type StoreProduct } from "@/lib/merchant-store";
 import { useApiQuery, useMe } from "@/lib/queries";
+import { MerchantCheckoutSetup } from "./merchant-checkout";
 
 const storeEndpoint = "/api/v1/merchant-store";
 const productEndpoint = `${storeEndpoint}/products`;
@@ -98,10 +100,14 @@ function ProductEditor({ item, onSaved, cancel }: { item?: StoreProduct; onSaved
   );
 }
 
-function ProductCard({ item, onChanged, edit }: { item: StoreProduct; onChanged: () => Promise<void>; edit: () => void }) {
+function ProductRow({ item, onChanged, edit, checkout }: {
+  item: StoreProduct;
+  onChanged: () => Promise<void>;
+  edit: () => void;
+  checkout: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [linking, setLinking] = useState(false);
   async function toggle() {
     if (busy) return;
     setBusy(true);
@@ -116,43 +122,69 @@ function ProductCard({ item, onChanged, edit }: { item: StoreProduct; onChanged:
     }
   }
   return (
-    <li className="card grid min-w-0 gap-3 p-4">
-      <div>
-        <p className="text-sm text-muted">{item.active ? "Published" : "Hidden"} · {item.kind === "physical" ? "Physical" : "Digital"}</p>
-        <h3 className="font-display mt-1 break-words text-2xl">{item.name}</h3>
-        <p className="mt-2 font-semibold"><Money base={item.price} /></p>
+    <li className="grid min-w-0 gap-3 px-4 py-4 sm:px-5">
+      <div className="flex items-start gap-3">
+        <span className="studio-task-icon"><Package aria-hidden size={18} /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words font-semibold">{item.name}</h3>
+          <p className="mt-0.5 text-sm text-muted">{item.kind === "physical" ? "Physical" : "Digital"} · <Money base={item.price} /></p>
+        </div>
+        <span className="studio-product-status" data-published={item.active}>{item.active ? "Published" : "Hidden"}</span>
       </div>
-      {item.payPath ? <Link className="w-fit text-sm text-teal underline" href={item.payPath}>View linked checkout</Link> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" small onClick={edit}>Edit</Button>
-        <Button variant="ghost" small disabled={busy} loading={busy} onClick={() => void toggle()}>{item.active ? "Hide" : "Publish"}</Button>
-        <Button variant="ghost" small aria-expanded={linking} onClick={() => setLinking(!linking)}>Link checkout</Button>
+      <div className="flex flex-wrap items-center gap-2 sm:pl-[3.3rem]">
+        <Button variant="ghost" small onClick={edit} aria-label={`Edit ${item.name}`}>Edit</Button>
+        <Button variant="ghost" small disabled={busy} loading={busy} onClick={() => void toggle()}
+          aria-label={`${item.active ? "Hide" : "Publish"} ${item.name}`}>{item.active ? "Hide" : "Publish"}</Button>
+        {item.payPath ? <Link className="btn btn-ghost btn-small" href={item.payPath}>View checkout</Link> : (
+          <Button small onClick={checkout} aria-label={`Set up checkout for ${item.name}`}>Set up checkout</Button>
+        )}
+        {item.payPath ? <Button variant="ghost" small onClick={checkout} aria-label={`Add checkout for ${item.name}`}>Add checkout</Button> : null}
       </div>
       {error ? <Alert>{error}</Alert> : null}
-      {linking ? <EditorForm label="Link a registered checkout" saveLabel="Link checkout" cancel={() => setLinking(false)} save={async (form) => {
-        await api(`${productEndpoint}/${item.id}/checkout`, { method: "POST", body: JSON.stringify({ checkout: form.get("checkout") }) });
-        await onChanged();
-        setLinking(false);
-      }}>
-        <Field label="Checkout path" hint="Register a checkout of the same amount in Studio Checkout. Every link can be paid once.">
-          <input className="input" name="checkout" placeholder="/pay/…" maxLength={256} required />
-        </Field>
-        <Link href="/studio/checkout" className="w-fit text-sm text-teal underline">Open Studio Checkout</Link>
-      </EditorForm> : null}
     </li>
   );
 }
 
+type Editor = { kind: "shop" } | { kind: "product"; item?: StoreProduct } | { kind: "checkout"; item: StoreProduct };
+
 export function MerchantStoreSection() {
   const me = useMe();
   const query = useApiQuery<StoreCatalog>(["merchant-store", me.data?.organization?.id], storeEndpoint, Boolean(me.data?.user && me.data.organization));
-  const [editor, setEditor] = useState<"shop" | "new" | StoreProduct | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [notice, setNotice] = useState("");
+  const editorRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (editor) editorRef.current?.focus();
+  }, [editor]);
+
+  function openEditor(next: Editor) {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setNotice("");
+    setEditor(next);
+  }
+  function closeEditor() {
+    setEditor(null);
+    requestAnimationFrame(() => returnFocus.current?.focus());
+  }
+
   if (me.isLoading || query.isLoading) return <LoadingBlock label="Loading shop" />;
   if (me.isError) return <ErrorState message={errorText(me.error)} onRetry={() => void me.refetch()} />;
-  if (!me.data?.user) return <EmptyState title="Sign in to open your shop" body="Your catalog belongs to your workspace."
-    action={<Link href="/sign-in" className="btn btn-primary">Sign in</Link>} />;
-  if (!me.data.organization) return <EmptyState title="Create your workspace" body="Create an organization in Studio Settings to manage its shop."
-    action={<Link href="/studio/settings" className="btn btn-primary">Open Settings</Link>} />;
+  if (!me.data?.user) return <EmptyState title="Sign in to open your shop" body="Connect your wallet to manage products."
+    action={<Link href="/sign-in?next=%2Fstudio%2Fmerchant-store" className="btn btn-primary">Connect wallet</Link>} />;
+
+  if (!me.data.organization) return (
+    <div className="max-w-xl">
+      <EditorForm label="Name your workspace" saveLabel="Continue to shop setup" save={async (form) => {
+        await api("/api/v1/org", { method: "POST", body: JSON.stringify({ name: form.get("name") }) });
+        await me.refetch();
+      }}>
+        <Field label="Workspace name"><input className="input" name="name" required maxLength={80} /></Field>
+      </EditorForm>
+    </div>
+  );
+
   if (query.isError) return <ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} />;
   const catalog = query.data;
   if (!catalog) return <LoadingBlock label="Loading shop" />;
@@ -160,41 +192,67 @@ export function MerchantStoreSection() {
   async function refresh() {
     await query.refetch();
   }
-  async function saved() {
+  async function saved(message: string) {
     await refresh();
-    setEditor(null);
+    closeEditor();
+    setNotice(message);
   }
-  if (!shop) return <div className="max-w-2xl"><ShopEditor onSaved={saved} /></div>;
+  if (!shop) return <div className="max-w-xl"><ShopEditor onSaved={() => saved("Shop created.")} /></div>;
+
+  const path = shopPath(shop.slug);
+  const shareUrl = typeof window === "undefined" ? path : new URL(path, window.location.origin).href;
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-6">
-      <header className="card grid gap-4 p-5 sm:flex sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="font-display break-words text-3xl">{shop.name}</h2>
-          {shop.description ? <p className="mt-2 max-w-prose break-words text-sm text-muted">{shop.description}</p> : null}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link className="btn btn-primary btn-small" href={shopPath(shop.slug)}>View public shop</Link>
-            {catalog.telegramUrl ? <CopyButton value={catalog.telegramUrl} label="Copy Telegram link" /> : null}
+    <div className="grid gap-5">
+      <header className="card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="studio-task-icon"><Store aria-hidden size={21} /></span>
+          <div className="min-w-0">
+            <h2 className="break-words font-display text-3xl">{shop.name}</h2>
+            <Link href={path} className="break-all text-sm text-teal underline underline-offset-2">{path}</Link>
           </div>
-          {shop.telegramEnabled && !catalog.telegramUrl ? <p className="mt-2 text-sm text-muted">Telegram is waiting for the platform bot to be configured.</p> : null}
         </div>
-        <Button variant="ghost" small onClick={() => setEditor("shop")}>Shop settings</Button>
+        <div className="flex flex-wrap gap-2">
+          <Link className="btn btn-ghost btn-small" href={path}>Preview shop <ArrowUpRight aria-hidden size={15} /></Link>
+          <Button small disabled={Boolean(editor)} onClick={() => openEditor({ kind: "product" })}><Plus aria-hidden size={17} /> Add product</Button>
+        </div>
       </header>
-      {editor === "shop" ? <ShopEditor shop={shop} onSaved={saved} cancel={() => setEditor(null)} /> : null}
-      <section aria-labelledby="shop-products" className="grid gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="shop-products" className="font-display text-3xl">Products</h2>
-          <Button small onClick={() => setEditor("new")}>Add product</Button>
-        </div>
-        {editor !== null && editor !== "shop" ? (
-          <ProductEditor key={typeof editor === "object" ? editor.id : "new"} item={typeof editor === "object" ? editor : undefined} onSaved={saved} cancel={() => setEditor(null)} />
-        ) : null}
-        {catalog.products.length === 0 ? <EmptyState title="Your catalog is empty" body="Add your first product, then publish it when it is ready." /> : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {catalog.products.map((item) => <ProductCard key={item.id} item={item} onChanged={refresh} edit={() => setEditor(item)} />)}
-          </ul>
-        )}
-      </section>
+      {notice ? <p role="status" className="text-sm font-medium text-emerald">{notice}</p> : null}
+      {editor ? <div ref={editorRef} tabIndex={-1} className="scroll-mt-4 rounded-3xl">
+        {editor.kind === "shop" ? <ShopEditor shop={shop} onSaved={() => saved("Shop settings saved.")} cancel={closeEditor} /> : null}
+        {editor.kind === "product" ? <ProductEditor key={editor.item?.id ?? "new"} item={editor.item} onSaved={() => saved("Product saved.")} cancel={closeEditor} /> : null}
+        {editor.kind === "checkout" ? <MerchantCheckoutSetup key={editor.item.id} item={editor.item}
+          wallets={me.data.wallets ?? []} cancel={closeEditor} onLinked={() => saved("Checkout linked to your product.")} /> : null}
+      </div> : null}
+      <div className={`${editor ? "hidden" : "grid"} items-start gap-4 xl:grid-cols-[minmax(0,1fr)_16rem]`}>
+        <section className="card min-w-0" aria-labelledby="shop-products">
+          <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+            <h2 id="shop-products" className="font-display text-2xl">Products</h2>
+            <p className="text-sm text-muted">{catalog.products.filter((item) => item.active).length} published</p>
+          </header>
+          {catalog.products.length === 0 ? <p className="p-5 text-sm text-muted">Add your first product to start your catalogue.</p> : (
+            <ul className="divide-y divide-line">
+              {catalog.products.map((item) => <ProductRow key={item.id} item={item} onChanged={refresh}
+                edit={() => openEditor({ kind: "product", item })}
+                checkout={() => openEditor({ kind: "checkout", item })} />)}
+            </ul>
+          )}
+        </section>
+        <aside aria-label="Shop settings and sharing" className="card grid min-w-0 divide-y divide-line">
+          <div className="grid justify-items-start gap-2 p-4">
+            <h2 className="flex items-center gap-2 font-semibold"><Settings aria-hidden size={17} /> Shop settings</h2>
+            {shop.description ? <p className="break-words text-sm text-muted">{shop.description}</p> : null}
+            <Button variant="ghost" small onClick={() => openEditor({ kind: "shop" })}>Edit settings</Button>
+            <CopyButton value={shareUrl} label="Copy shop link" />
+          </div>
+          <div className="grid justify-items-start gap-2 p-4">
+            <h2 className="flex items-center gap-2 font-semibold"><Radio aria-hidden size={17} /> Telegram</h2>
+            {catalog.telegramUrl ? <CopyButton value={catalog.telegramUrl} label="Copy Telegram link" /> : (
+              <p className="text-sm text-muted">{shop.telegramEnabled ? "Waiting for the platform bot to be connected." : "Enable this channel in shop settings."}</p>
+            )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
